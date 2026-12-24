@@ -12,6 +12,7 @@ from .exchange import parse_reply
 class RelayQueue(Queue):
     def __init__(self):
         self.coding = False
+        self.receipt = ("", False)
         self.previous = set()
         self.guard = threading.Lock()
         self.publish(None, "Ask a question in WebAgent")
@@ -41,7 +42,10 @@ class RelayQueue(Queue):
         if not isinstance(req, dict):
             return
         with self.guard:
+            message, failed = self.receipt
             meta = {
+                "receipt": message,
+                "failed": failed,
                 "id": self.id,
                 "relay": True,
                 "coding": self.coding,

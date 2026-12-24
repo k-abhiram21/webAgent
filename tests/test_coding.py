@@ -91,8 +91,10 @@ def test_native(tmp_path, monkeypatch):
         write = block("write", path=file.name, content="hello")
         respond(write, False)
         assert not file.exists()
+        assert not p.receipt.text()
         respond(write, True)
         assert file.read_text() == "hello"
+        assert "File written · sample.txt" in p.receipt.text()
         respond(block("read", path=file.name))
         assert "hello" in p.req["prompt"]
         respond(
@@ -102,11 +104,36 @@ def test_native(tmp_path, monkeypatch):
         for tool, pattern in [("glob", "*.txt"), ("grep", "world")]:
             respond(block(tool, pattern=pattern))
             assert file.name in p.req["prompt"]
+            assert "File edited · sample.txt" in p.receipt.text()
+            if tool == "glob":
+                assert "1 match" in p.receipt.text()
         respond(block("shell", command="printf 'shell-ok'"), True)
         assert "shell-ok" in p.req["prompt"]
         p.reply.setPlainText("Complete")
         p.send.click()
         wait(lambda: p.ask.isEnabled())
         assert p.out.toPlainText() == "Complete"
+        assert "Nothing left to send" in p.note.text()
+        assert "File edited" in p.receipt.text()
+        p.reset()
+        assert not p.receipt.text()
     finally:
         w.close()
+
+
+def test_receipt_requires_success():
+    from docparse.receipts import tool_receipt
+
+    assert tool_receipt({"tool": "write", "state": {"status": "running"}}) is None
+    message, failed = tool_receipt(
+        {"tool": "write", "state": {"status": "error", "output": "File written"}}
+    )
+    assert failed and "File written" not in message
+
+
+def test_svg_escape():
+    request = {"id": "example", "prompt": "test", "project": ".", "tools": ["write"]}
+    xml = block("write", path="logo.html", content="<svg></svg>").replace(
+        "<svg></svg>", r"\u003csvg>\u003c/svg>"
+    )
+    assert parse_reply(request, xml)["args"]["content"] == "<svg></svg>"

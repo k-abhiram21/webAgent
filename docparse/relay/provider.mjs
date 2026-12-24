@@ -25,7 +25,7 @@ For each tool call reply with ONLY one fenced xml block containing one tool tag 
 {"path":"example.txt","content":"First line\\nSecond line"}
 </opencode:tool>
 \`\`\`
-Escape newlines and double quotes inside JSON strings. Do not HTML-encode the content. Once finished reply in plain text.`;
+Escape newlines and double quotes inside JSON strings. Do not HTML-encode the content. Some web chats render inline SVG as images. For SVG markup inside JSON strings, encode the opening angle bracket of each tag as \\u003c (including closing tags). Keep the outer tool tags literal. Prefer CSS or canvas for simple decorations. Once finished reply in plain text.`;
 const config={relay:{instruction:coding ? codingInstruction : instruction,promptMode:"conversation",bannerMarker:"[human-relay]"}};
 
 async function read(path) {

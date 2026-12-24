@@ -33,7 +33,11 @@ def test_origin_and_registration(runtime, monkeypatch):
     config = json.loads(next(runtime.rglob("*.json")).read_text())
     assert config["allowed_origins"] == [bridge.ORIGIN]
     assert os.access(config["path"], os.X_OK)
-    assert not set(manifest["permissions"]) & {"clipboardRead", "tabs", "scripting"}
+    assert set(manifest["permissions"]) == {
+        "sidePanel", "nativeMessaging", "clipboardWrite", "activeTab", "scripting"
+    }
+    assert not manifest.get("host_permissions")
+    assert not manifest.get("content_scripts")
 
 
 def test_queue(runtime):

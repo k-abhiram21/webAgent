@@ -83,6 +83,8 @@ input {width:66px;margin-left:4px}
 #drag,#restart,#resume {font-size:12px;padding:7px 13px;min-height:33px}
 #drag {cursor:grab}
 #drag:active {cursor:grabbing}
+#receipt {white-space:pre-line;overflow-wrap:anywhere;color:var(--positive);background:var(--wash);border-left:3px solid currentColor;padding:9px 12px;font-weight:600;font-size:13px}
+#receipt.warn {color:var(--warning);background:var(--caution)}
 #status,#result {font-size:13px}
 #status {color:var(--body)}
 #result {background:var(--wash);color:var(--positive);padding:12px;border-radius:10px}

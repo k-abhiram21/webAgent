@@ -65,7 +65,15 @@ function resetReview(clear = false) {
 }
 let reviewed = null;
 let progress = checkpoints.read(null);
+function showReceipt() {
+  const node = el("receipt");
+  const message = part?.receipt || "";
+  if (node.textContent !== message) node.textContent = message;
+  node.hidden = !message;
+  node.className = part?.failed ? "warn" : "";
+}
 function draw() {
+  showReceipt();
   const saved = part?.total && progress.seen.size;
   el("recovery").hidden = !saved || (part.relay && part.total === 1);
   el("resume").disabled = done;
@@ -90,9 +98,14 @@ function draw() {
   if (waiting) {
     el("text").textContent = "";
     el("part").textContent = part.status;
+    if (part.status === "Answer received") {
+      el("meta").textContent = "Turn complete";
+      statusLine("Nothing left to send. Start a follow-up in WebAgent whenever you’re ready.");
+      return;
+    }
     const processing = /Starting|Processing|Running|Submitting/.test(part.status);
     el("meta").textContent = processing ? "Keep WebAgent open." : "Continue in the Relay tab.";
-    statusLine(part.status === "Confirm on desktop" ? "Review and confirm the request in WebAgent." : processing ? "Waiting for OpenCode…" : part.status === "Answer received" ? "Answer received. Ask a follow-up in WebAgent." : /Interrupted|failed|withdrawn|Could not/.test(part.status) ? "Check WebAgent for details before retrying." : "Ask a question in WebAgent to begin.", processing ? "working" : part.status === "Answer received" || part.status === "Ready" ? "" : "warn");
+    statusLine(part.status === "Confirm on desktop" ? "Review and confirm the request in WebAgent." : processing ? "Waiting for OpenCode…" : /Interrupted|failed|withdrawn|Could not/.test(part.status) ? "Check WebAgent for details before retrying." : "Ask a question in WebAgent to begin.", processing ? "working" : part.status === "Ready" ? "" : "warn");
     el("copy").textContent = "Waiting for a prompt";
     return;
   }
@@ -171,6 +184,8 @@ function connect() {
       await resume();
       const note = last == null ? "" : " Last transfer: "+(last+1)+".";
       statusLine("Restored "+progress.seen.size+" of "+part.total+"."+note+" Check the chat before continuing.");
+    } else if (first.relay && first.receipt) {
+      statusLine("Send the tool result to the same chat, then paste its next reply here.");
     } else statusLine(first.relay ? "Insert or copy the prompt, then send it in your web chat." : "Copy each part into the same chat, in order.");
   });
 }
@@ -296,6 +311,11 @@ setInterval(async () => {
     if (busy) return;
     if(info.id !== part?.id) throw Error("Queue changed.");
     if (info.turn !== part.turn) await connect();
+    else if (part.relay) {
+      part.receipt = info.receipt;
+      part.failed = info.failed;
+      showReceipt();
+    }
   } catch(e) {
     if (busy) return; // The pending copy checks the queue ID independently.
     part = last = null;
@@ -340,7 +360,7 @@ async function respond(approve) {
       reviewed = {text, token:result.token, repeat:result.duplicate, tool:result.tool};
       el("result").textContent = result.tool
         ? result.tool+"\n"+JSON.stringify(result.args,null,2)
-        : "Final answer · No tool call";
+        : "Final answer · Submit to finish this turn.";
       el("approve").textContent = ["write","edit","shell"].includes(result.tool) ? "Review on desktop" : result.tool ? "Approve and run tool" : "Submit final answer";
       if (reviewed.repeat) el("result").textContent = "Repeated reply. Check the previous turn.\n"+el("result").textContent;
       el("approve").hidden = false;

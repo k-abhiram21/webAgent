@@ -181,6 +181,10 @@ The host serves individual parts from memory over a private runtime socket. Proc
 3. Paste each reply into WebAgent or the sidebar and review it. OpenCode v2.6.6 provides read, glob, grep, write, edit and shell. File changes and shell commands require a separate desktop confirmation even after sidebar review. Inspect the proposed diff or command before approving. Cancel to leave the turn open for another response.
 4. Check each tool result for private data before manually sending it to the same web chat. Submit the final plain-text answer to finish. A plain HTML answer saves nothing. Only a successful native tool result confirms execution.
 
+**File written** confirms that OpenCode completed a write. **Send result to the same chat** means the model still needs that result. The latest file confirmation stays visible through a follow-up search. After submitting the final answer, **Turn complete** means there is nothing left to send. These messages use OpenCode events and reset on the next question.
+
+If a web chat shows image previews instead of an XML block, ask it to resend the same request as fenced XML with SVG angle brackets escaped inside JSON strings using \u003c. The relay decodes JSON escapes before review. Check the file confirmation before retrying a write.
+
 Use a trusted checkout. OpenCode runs in that directory and can load project configuration. This is not a sandbox. An approved shell command runs as your user, may access files outside the project and can continue after a timeout. Review file paths and secrets before copying anything. File tools require relative paths and reject explicit symlinks. Edits need exact matches and review of existing UTF-8 files is limited to 1 MB. Approval previews cannot prevent concurrent changes by other processes. The sidebar accepts up to 60,000 characters per reply. Start a new session to switch back to DocParse.
 
 ## Study Relay in the Brave sidebar

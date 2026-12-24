@@ -35,6 +35,7 @@ from .coding import MUTATIONS, preview
 from .core import FORMATS
 from .exchange import command, parse_reply, setup, submit
 from .picker import choose_files, choose_folder, configured_root
+from .receipts import tool_receipt
 from .soft_ui import apply_theme, finish
 
 
@@ -161,6 +162,9 @@ class Panel(QWidget):
         self.activity = QTimer(self)
         self.activity.timeout.connect(self.tick)
         row(self.state, self.info, None)
+        self.receipt = label("")
+        self.receipt.setTextFormat(Qt.TextFormat.PlainText)
+        layout.addWidget(self.receipt)
         columns = QHBoxLayout()
         columns.setSpacing(14)
         layout.addLayout(columns, 1)
@@ -222,6 +226,7 @@ class Panel(QWidget):
             try:
                 self.bridge = RelayQueue()
                 self.bridge.coding = self.coding.isChecked()
+                self.bridge.receipt = (self.receipt.text(), self.receipt_failed)
             except OSError as exc:
                 self.share.setChecked(False)
                 self.note.setText(f"Close any other shared queue before sharing. {exc}")
@@ -259,7 +264,20 @@ class Panel(QWidget):
         self.attach.setVisible(not coding and self.composer is not None)
         self.reset()
 
+    def update_receipt(self, message="", failed=False, *, file=False):
+        if not message:
+            self.file_result = ""
+        elif file and not failed:
+            self.file_result = message
+        lines = list(dict.fromkeys(filter(None, [self.file_result, message])))
+        self.receipt.setText("\n".join(lines))
+        self.receipt.setVisible(bool(lines))
+        self.receipt_failed = failed
+        if self.bridge:
+            self.bridge.receipt = (self.receipt.text(), failed)
+
     def reset(self):
+        self.update_receipt()
         self.share.setChecked(False)
         self.timer.stop()
         self.attachment = ""
@@ -450,6 +468,7 @@ class Panel(QWidget):
         self.controls(False)
         self.info.clear()
         self.note.clear()
+        self.update_receipt()
         self.processing("Starting OpenCode…")
         if self.bridge:
             self.bridge.publish(None, self.state.text())
@@ -495,12 +514,17 @@ class Panel(QWidget):
                 )
                 self.attachment = ""
                 self.attach.setChecked(False)
+            self.events()
             self.activity.stop()
             self.req = r
             text = r["prompt"]
             self.out.setPlainText(text)
             self.state.setText(
-                "Continue same chat" if r["continuation"] else "Start in fresh chat"
+                "Send result to the same chat"
+                if r["continuation"] and self.receipt.text()
+                else "Continue same chat"
+                if r["continuation"]
+                else "Start in fresh chat"
             )
             self.info.setText(f"{len(text):,} characters")
             self.controls(True)
@@ -544,7 +568,7 @@ class Panel(QWidget):
             )
             self.send.setText("Run tool  Ctrl+Enter")
         else:
-            self.note.setText("Submit as final answer")
+            self.note.setText("Submit the final answer to finish this turn.")
         self.send.setEnabled(True)
 
     def confirm_tool(self, parsed):
@@ -626,6 +650,12 @@ class Panel(QWidget):
                 e = json.loads(bytes(self.proc.readLine()))
             except ValueError:
                 continue
+            if e.get("type") == "tool_use":
+                result = tool_receipt(e["part"])
+                if result:
+                    self.update_receipt(
+                        *result, file=e["part"].get("tool") in {"write", "edit"}
+                    )
             self.session = e.get("sessionID") or self.session
             if e.get("type") == "text":
                 self.answer += e["part"]["text"]
@@ -659,7 +689,9 @@ class Panel(QWidget):
             )
         else:
             self.state.setText("Answer received")
-            self.note.setText("Ask a follow-up in the same chat.")
+            self.note.setText(
+                "Turn complete · Nothing left to send. You can ask a follow-up."
+            )
             self.question.clear()
 
         if self.bridge:
