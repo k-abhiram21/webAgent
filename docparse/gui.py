@@ -47,15 +47,17 @@ class Worker(QThread):
     ready = Signal(object)
     failed = Signal(str)
 
-    def __init__(self, path, mode, private):
+    def __init__(self, path, mode, private, spec=""):
         super().__init__()
-        self.args = path, mode, private
+        self.args = path, mode, private, spec
 
     def run(self):
-        path, mode, private = self.args
+        path, mode, private, spec = self.args
         try:
             self.ready.emit(
-                extract(path, mode=mode, private=private, progress=self.progress.emit)
+                extract(
+                    path, spec, mode=mode, private=private, progress=self.progress.emit
+                )
             )
         except Exception as e:
             self.failed.emit(str(e))
@@ -120,6 +122,8 @@ class Window(QMainWindow):
         left.addWidget(self.list)
         self.merge = QCheckBox("Combine all documents")
         left.addWidget(self.merge)
+        left.addWidget(button("Read page with local vision", self.vision))
+
         row(left, button("Clear list", self.clear), button("Clear cache", self.purge))
         self.feedback = label("Drop files anywhere to begin")
         self.feedback.setWordWrap(True)
@@ -206,7 +210,8 @@ class Window(QMainWindow):
         dialog.resize(800, 720)
         layout = QVBoxLayout(dialog)
         page = QSpinBox()
-        page.setRange(1, len(self.docs[i]["parts"]))
+        parts = self.docs[i]["parts"]
+        page.setRange(parts[0]["number"], parts[-1]["number"])
         page.setPrefix("Page ")
         first = self.range.text().split(",")[0].split("-")[0]
         if first.isdecimal():
@@ -257,6 +262,24 @@ class Window(QMainWindow):
         show_page()
         dialog.exec()
 
+    def vision(self):
+        i = self.list.currentRow()
+        if i not in self.docs or self.merge.isChecked():
+            return self.feedback.setText("Select a single PDF or image first.")
+        p = Path(self.list.item(i).toolTip())
+        if p.suffix[1:].lower() not in IMAGES | {"pdf"}:
+            return self.feedback.setText("Vision requires a PDF or image.")
+        parts = self.docs[i]["parts"]
+        spec = self.range.text().strip()
+        if not spec and len(parts) == 1:
+            spec = "1"
+        if not spec.isdecimal() or not 1 <= int(spec) <= len(parts):
+            return self.feedback.setText("Enter one page number in the page filter.")
+        n = parts[int(spec) - 1]["number"]
+        self.queue.append((p, "vision", self.private.isChecked(), str(n)))
+        if self.worker is None:
+            self.start_next()
+
     def paste(self):
         im = QApplication.clipboard().image()
         if im.isNull():
@@ -279,8 +302,8 @@ class Window(QMainWindow):
         self.worker = None
         if not self.queue:
             return
-        path, mode, private = self.queue.pop(0)
-        w = self.worker = Worker(path, mode, private)
+        path, mode, private, *selection = self.queue.pop(0)
+        w = self.worker = Worker(path, mode, private, *selection)
         w.progress.connect(self.progress)
         w.ready.connect(self.accept_doc)
         w.failed.connect(self.failure)
@@ -291,12 +314,23 @@ class Window(QMainWindow):
         QMessageBox.warning(self, "Could not parse document", err)
 
     def progress(self, msg):
-        self.feedback.setText(f"Reading {msg} · {len(self.queue)} queued")
+        self.feedback.setText(
+            (
+                "Local vision · "
+                if self.worker and self.worker.args[1] == "vision"
+                else ""
+            )
+            + f"Reading {msg} · {len(self.queue)} queued"
+        )
 
     def accept_doc(self, d):
         i = self.list.count()
         self.docs[i] = d
-        self.list.addItem(d["source"])
+        is_vision = self.worker.args[1] == "vision"
+        title = f"Vision · {d['parts'][0]['label']} · " if is_vision else ""
+        self.list.addItem(title + d["source"])
+        if is_vision:
+            self.search.clear()
         self.list.item(i).setToolTip(str(self.worker.args[0]))
         self.list.setCurrentRow(i)
         self.feedback.setText(f"Ready · {len(d['parts'])} sections")

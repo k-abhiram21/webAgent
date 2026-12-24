@@ -30,7 +30,9 @@ def main():
     p.add_argument("--pages", default="", help="1-based ranges like 2,5-7")
     p.add_argument("--search", default="", help="Only matching sections")
     p.add_argument(
-        "--mode", choices=["auto", "layout", "advanced", "text", "ocr"], default="auto"
+        "--mode",
+        choices=["auto", "layout", "advanced", "text", "ocr", "vision"],
+        default="auto",
     )
     p.add_argument(
         "--format", choices=["markdown", "text", "compact", "json"], default="markdown"

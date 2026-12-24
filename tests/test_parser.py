@@ -141,3 +141,71 @@ def test_office(tmp_path):
     path = tmp_path / "slides.pptx"
     slides.save(path)
     assert core.extract(path, "2")["parts"][0]["text"] == "Two"
+
+
+def test_local_vision_on_selected_page(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    import pymupdf
+    from docparse import vision
+
+    path = tmp_path / "slides.pdf"
+    with pymupdf.open() as pdf:
+        pdf.new_page()
+        pdf.new_page()
+        pdf.save(path)
+    with pytest.raises(ValueError, match="Select PDF pages"):
+        core.extract(path, mode="vision")
+
+    calls = []
+
+    @contextmanager
+    def server(root, name):
+        calls.append("start")
+        yield 1234
+        calls.append("stop")
+
+    def inference(port, route, body, timeout):
+        assert route == "/api/generate" and body["images"]
+        assert port == 1234
+        return {"response": "Two nodes connected by a line."}
+
+    monkeypatch.setattr(vision, "settings", lambda: (tmp_path, "test"))
+    monkeypatch.setattr(vision, "local_server", server)
+    monkeypatch.setattr(vision, "request", inference)
+    result = core.extract(path, "2", "vision")
+    assert "Page 2 · AI vision" in core.render([result])
+    assert core.extract(path, "2", "vision") == result
+    assert calls == ["start", "stop"]
+
+
+def test_vision_gui(tmp_path, monkeypatch):
+    from docparse import vision
+    from docparse.gui import QApplication, Window
+    from contextlib import nullcontext
+    import time
+
+    image = tmp_path / "image.png"
+    core.Image.new("RGB", (120, 120), "white").save(image)
+    monkeypatch.setattr(core, "ocr", lambda im: ("original", "OCR"))
+    monkeypatch.setattr(vision, "settings", lambda: (tmp_path, "test"))
+    monkeypatch.setattr(vision, "local_server", lambda *_: nullcontext(1234))
+    monkeypatch.setattr(
+        vision, "describe", lambda *_: ("transcription", "AI vision · test")
+    )
+    app = QApplication.instance() or QApplication([])
+    w = Window([image])
+
+    def wait():
+        start = time.time()
+        while w.worker:
+            app.processEvents()
+            time.sleep(0.01)
+            assert time.time() - start < 10
+
+    wait()
+    w.vision()
+    wait()
+    assert "transcription" in w.preview.toPlainText()
+    w.list.setCurrentRow(0)
+    assert "original" in w.preview.toPlainText()
+    w.close()

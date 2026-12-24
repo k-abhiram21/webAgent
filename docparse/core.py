@@ -209,8 +209,18 @@ def extract(path, spec="", mode="auto", private=False, progress=None):
         raise ValueError(f"Unsupported format: {ext}")
     if not path.is_file():
         raise ValueError(f"File missing: {path.name}")
-    if mode not in ("ocr", "auto", "layout", "text", "advanced"):
+    if mode not in ("ocr", "auto", "layout", "text", "advanced", "vision"):
         raise ValueError("Unknown mode")
+    vision_key = ""
+    if mode == "vision":
+        from . import vision
+
+        if ext not in IMAGES | {"pdf"}:
+            raise ValueError("Vision supports images and PDF pages")
+        if ext == "pdf" and not spec.strip():
+            raise ValueError("Select PDF pages for vision with --pages")
+        root, name = vision.settings()
+        vision_key = f":{root}:{name}:{vision.PROMPT}:"
     if not private:
         with path.open("rb") as f:
             key = (
@@ -220,9 +230,18 @@ def extract(path, spec="", mode="auto", private=False, progress=None):
                 + ext
                 + ":"
                 + mode
+                + vision_key
             )
     db = None if private else database()
     items = []
+    stack = contextlib.ExitStack()
+    port = None
+
+    def visualize(image):
+        nonlocal port
+        if port is None:
+            port = stack.enter_context(vision.local_server(root, name))
+        return vision.describe(port, name, image)
 
     def add(i, label, reader):
         if progress:
@@ -253,17 +272,30 @@ def extract(path, spec="", mode="auto", private=False, progress=None):
                 if doc.needs_pass:
                     raise ValueError("PDF is password protected")
                 for i in pages(spec, len(doc)):
-                    add(i, f"Page {i}", lambda: pdf_page(doc[i - 1], mode))
+                    add(
+                        i,
+                        f"Page {i}",
+                        lambda: (
+                            visualize(vision.raster(doc[i - 1]))
+                            if mode == "vision"
+                            else pdf_page(doc[i - 1], mode)
+                        ),
+                    )
         elif ext in IMAGES:
             with Image.open(path) as im:
                 for i in pages(spec, getattr(im, "n_frames", 1)):
                     im.seek(i - 1)
-                    add(i, f"Image {i}", lambda: ocr(im))
+                    add(
+                        i,
+                        f"Image {i}",
+                        lambda: visualize(im) if mode == "vision" else ocr(im),
+                    )
         else:
             raw = list(office(path, ext))
             for i in pages(spec, len(raw)):
                 add(i, raw[i - 1][0], lambda: (raw[i - 1][1], "text"))
     finally:
+        stack.close()
         if db:
             db.close()
     return dict(source=path.name, parts=items)
@@ -295,7 +327,11 @@ def render(docs, fmt="markdown"):
             lines.append(
                 ("## " if md else "")
                 + part["label"]
-                + (" · " + part["method"] if part["method"].startswith("OCR") else "")
+                + (
+                    " · " + part["method"]
+                    if part["method"].startswith(("OCR", "AI vision"))
+                    else ""
+                )
             )
             lines.append(part["text"] or "[No readable text detected]")
     if fmt == "compact":

@@ -35,7 +35,25 @@ Files are merged in argument order by default. CLI export refuses to overwrite e
 - **Auto** uses native PDF text and switches to Tesseract for sparse or broken pages. Images use English OCR. Low-confidence OCR is labeled. Even high-confidence results can contain mistakes.
 - **Text** reads embedded PDF text only. **OCR** forces recognition, useful for pages that mix a text header and scanned content.
 - **Layout** detects PDF tables and renders rows as Markdown. **Advanced** uses PyMuPDF4LLM for more complex PDFs. Both can miss figures or change reading order.
-- DOCX, PPTX and XLSX use native Python format readers. Spreadsheet formulas depend on stored calculation results. CSV, TSV and common UTF-8 text files are also supported. Legacy binary Office formats, diagram interpretation and reliable handwriting or equation recognition are outside this version. Embedded Office pictures are not processed.
+- DOCX, PPTX and XLSX use native Python format readers. Spreadsheet formulas depend on stored calculation results. CSV, TSV and common UTF-8 text files are also supported. Legacy binary Office formats are unsupported. Handwriting and equations need manual review. Embedded Office pictures are not processed.
+
+## Optional local vision
+
+For a handwritten screenshot or diagram, add the image as usual and click **Read page with local vision**. For a PDF, enter a single page number first. The result opens as a separate item, so you can compare it with ordinary OCR and **View original**. Verify table alignment, arrows, numbers and equations before relying on a transcription.
+
+Install Ollama and a compatible local vision model separately. By default DocParse looks for `gemma4:e4b` in `~/.ollama/models`. To select another installed model or store, create `~/.config/docparse/vision.toml` (or use your XDG config directory):
+
+```toml
+models = "/absolute/path/to/ollama/models"
+model = "gemma4:e4b"
+```
+
+```sh
+docparse screenshot.png --mode vision
+docparse notes.pdf --pages 4 --mode vision --private
+```
+
+Vision runs only when selected, including explicit MCP requests with `mode="vision"` on `read_image` or `read_document`. Each uncached batch starts a temporary Ollama process on loopback with cloud access and pruning disabled. No persistent system service is needed. The first request can take a minute or more. Cache entries depend on the selected model name and prompt. Clear the cache after replacing a model under the same tag.
 
 ## OpenCode V2
 
