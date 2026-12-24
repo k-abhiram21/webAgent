@@ -178,7 +178,19 @@ The host serves individual parts from memory over a private runtime socket. Proc
 
 ## Native OpenCode terminal with Brave
 
-Run `uv sync` after updating, then reload WebAgent 0.10.0 at `brave://extensions`. Keep the existing Brave native host registration. Stop sharing any other queue first.
+Run `uv sync` after updating, then reload WebAgent 0.11.0 at `brave://extensions`. Keep the existing Brave native host registration. Stop sharing any other queue first.
+
+### Use your normal model picker
+
+With OpenCode 2.6.6, run `.venv/bin/python -m docparse.registration install` from this checkout once. This adds only the WebAgent plugin under the OpenCode user plugins directory. It leaves your default model and config files alone. Keep this checkout and its virtual environment in place. Use `status` to check registration and `remove` before moving or upgrading the checkout. Restart OpenCode after installing or removing.
+
+1. In a trusted project, run `opencode` (use `opencode --standalone` for a fresh server). Open a new session, choose Build, type `/models` and search for **Manual Relay** under **WebAgent**.
+2. Selection starts the local helper. Type a task in OpenCode, open the extension in Brave and click **Connect**. Follow the transfer steps below. Keep one relay active at a time. A busy notice means you should close the previous relay first.
+3. After the final answer, use `/models` to switch back. OpenCode can remember recent selections. The helper releases an idle connection after 60 seconds before a task, 15 seconds after an answer or two minutes between tool rounds. The next request starts it again. Reconnect the panel if needed. Pending replies wait for you or cancellation.
+
+This mode keeps your normal agents, project settings and third-party plugins, including any model fallback plugins. Review permissions and which model is selected before sharing private code. For a restricted provider list use the dedicated launcher below.
+
+### Dedicated launcher
 
 1. Run `.venv/bin/webagent-code /path/to/trusted/project` from this checkout. The optional `-p "task"` submits the initial prompt. Without it, type directly in the OpenCode terminal.
 2. Check that **Webagent-Code · Manual Relay** is selected. If another model appears, stop before entering your task. The launcher restricts provider selection to WebAgent, so an incompatible saved model may produce a model unavailable error. Select Manual Relay and the Webagent-Code agent in OpenCode. Keep this agent and model active. Connect the Brave side panel. Use one project, one active session and one web chat at a time. The desktop app can stay closed.
