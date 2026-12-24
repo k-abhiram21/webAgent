@@ -122,3 +122,7 @@ details p {margin:8px 0}
   button,input,textarea,pre,#status,#result {border:1px solid ButtonText}
   :focus-visible {outline-color:Highlight}
 }
+
+#hint, #setup p { margin: 0; font-size: 13px; line-height: 1.55 }
+#setup code { display: block; padding: 12px; border-radius: 12px; background: var(--wash); overflow-wrap: anywhere; user-select: all }
+#expand { color: var(--accent); font-size: 13px }

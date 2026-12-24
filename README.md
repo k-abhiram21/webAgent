@@ -176,7 +176,7 @@ The host serves individual parts from memory over a private runtime socket. Proc
 
 ## Native OpenCode terminal with Brave
 
-Run `uv sync` after updating, then reload WebAgent 0.8.0 at `brave://extensions`. Keep the existing Brave native host registration. Stop sharing any other queue first.
+Run `uv sync` after updating, then reload WebAgent 0.9.0 at `brave://extensions`. Keep the existing Brave native host registration. Stop sharing any other queue first.
 
 1. Run `.venv/bin/webagent-code /path/to/trusted/project` from this checkout. The optional `-p "task"` submits the initial prompt. Without it, type directly in the OpenCode terminal.
 2. Check that **Webagent-Code · Manual Relay** is selected. Keep this agent and model active. Connect the Brave side panel. Use one project, one active session and one web chat at a time. The desktop app can stay closed.
@@ -184,6 +184,21 @@ Run `uv sync` after updating, then reload WebAgent 0.8.0 at `brave://extensions`
 4. Check the terminal and the outgoing results before sharing them. Return results to the same web chat until it gives a plain answer. Submit the answer and continue in the terminal. Exit OpenCode to close the queue. After interruption, check the working tree before retrying.
 
 Tested with OpenCode 2.6.6. This launcher uses a private server and temporary configuration without changing global defaults. Normal OpenCode history can persist. Existing project configuration and plugins may still load. Approved shell commands run as your user. Use trusted projects only. Like desktop sharing, the queue is accessible to other processes running as your user.
+### First task on an existing project
+
+Try a read-only task first. For example, type `Find the tests for the progress tracker. Explain what they check. Leave files unchanged.` in OpenCode.
+
+1. Open a new ChatGPT or Gemini tab. Click the WebAgent extension icon on that tab. Check the outgoing preview for anything private. **Insert into chat** fills a draft. Review it and press Enter in the chat. If insertion fails, use **Copy prompt** and paste it yourself.
+2. Copy the whole reply code block and paste it into **Chat reply**. Check which files the model wants to read. **Send to OpenCode** runs those reads. For edits, review the highlighted differences in the terminal. For a command, read the entire command before allowing it.
+3. Check the receipt. A successful read means OpenCode retrieved the file. The model still needs the result. Check the preview, send the result in the same chat and repeat. For a plain answer, use **Submit final answer**. **Answer received** means you can type the next task in OpenCode.
+
+For a larger task, ask the model to find relevant files, read only needed lines, edit each file once and run the project's tests separately. Review changes with `git diff` before keeping them.
+
+- **Long output**. WebAgent shortens large tool updates over 9,000 characters, keeping beginnings, endings and selected diagnostic lines. **Show full output** restores the result available from OpenCode, which may itself have limits. Choose one version before copying. Request specific lines for omitted details.
+- **Large groups**. The terminal relay checks up to 30 independent calls together and forwards at most ten per approval. **Review next group** loads the next requests for inspection. **Use current results only** lets you stop early. Remaining requests are held in memory and dropped on restart or a detected failure. Check which calls succeeded before retrying.
+- **Invalid reply**. Use **Copy a correction request**, send it in the same chat and replace the invalid reply. Literal pasted line breaks and tabs inside JSON strings are flagged for review. Missing quotes and braces require a corrected response.
+- **Chat stopped responding**. Keep OpenCode running. Check the last receipt and ask the chat for only the missing step. Avoid resending completed edits.
+
 
 ### Context and session recovery
 

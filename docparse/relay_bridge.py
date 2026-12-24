@@ -23,6 +23,7 @@ class RelayQueue(Queue):
         parts = split_message(request["prompt"]) if request else []
         with self.guard:
             self.turn = secrets.token_hex(16)
+            self.expanded = False
             self.request = request
             self.status = status
             self.parts = parts
@@ -52,6 +53,9 @@ class RelayQueue(Queue):
                 "relay": True,
                 "coding": self.coding,
                 "interactive": self.interactive,
+                "canExpand": bool(current.get("full")),
+                "expanded": self.expanded,
+                "remaining": len(current.get("remaining", [])),
                 "summary": bool(current.get("summary")),
                 "session": current.get("session"),
                 "budget": current.get("budget"),
@@ -67,6 +71,23 @@ class RelayQueue(Queue):
                 return {**item, **meta} if item else {"error": "Part unavailable."}
             if req.get("turn") != self.turn or not self.request or self.approved:
                 return {"error": "This turn is no longer accepting replies."}
+            if req.get("action") == "expand" and current.get("full"):
+                self.expanded = not self.expanded
+                self.parts = split_message(
+                    current["full" if self.expanded else "prompt"]
+                )
+                self.key = fingerprint(self.parts, "relay:" + current["id"])
+                return dict(
+                    super().handle({"index": 0}), **{**meta, "expanded": self.expanded}
+                )
+            if req.get("action") == "remaining" and current.get("remaining"):
+                return {
+                    "text": "<opencode:tools>\n"
+                    + json.dumps(
+                        current["remaining"], ensure_ascii=False, separators=(",", ":")
+                    )
+                    + "\n</opencode:tools>"
+                }
             if req.get("action") == "review":
                 self.review = None
                 text = req.get("text")
@@ -78,9 +99,11 @@ class RelayQueue(Queue):
                     return {"error": str(exc)}
                 token = secrets.token_hex(16)
                 data.pop("id")
+                normalized = data.pop("normalized", False)
                 signature = fingerprint([json.dumps(data, sort_keys=True)], "reply")
                 self.review = (token, text, signature)
                 return {
+                    "normalized": normalized,
                     "token": token,
                     "duplicate": signature in self.previous,
                     "tool": "batch" if "calls" in data else data.get("tool"),

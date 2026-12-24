@@ -25,12 +25,18 @@
   <div id="status" role="status">Checking desktop connection…</div>
   <section class="card" id="setup" hidden>
     <h2>Choose a workflow</h2>
+    <p><b>Code with OpenCode</b><br>Open a terminal in the project you want to edit. If WebAgent is in ~/Projects/WebAgent, run</p>
+    <code>~/Projects/WebAgent/.venv/bin/webagent-code .</code>
+    <p>Type your task in OpenCode. Keep the terminal open and connect here. You’ll review each file change there.</p>
     <p><b>Documents</b><br>Open Copy in parts in WebAgent, then select Share with Brave.</p>
     <p><b>Study or coding relay</b><br>Enable Share relay with Brave and ask your question in the desktop app.</p>
     <button class="primary" id="reconnect">Connect to WebAgent</button>
   </section>
+  <button class="primary" id="remaining" hidden></button>
+  <button id="partial" hidden>Use current results only</button>
   <section id="outgoing" class="card" hidden>
     <div class="row"><h2>Outgoing text</h2><button draggable="true" id="drag">Drag to chat ↗</button></div>
+    <button id="expand" hidden></button>
     <pre id="text" tabindex="0" aria-label="Outgoing preview"></pre>
     <button class="primary" id="insert" disabled>Insert into chat</button>
     <button id="copy" disabled>Copy next</button>
@@ -41,9 +47,11 @@
   </section>
   <section id="relay" class="card" hidden>
     <div class="row"><h2><label for="reply">Chat reply</label></h2><span id="count"></span></div>
+    <p id="hint" hidden></p>
     <textarea id="reply" maxlength="60000" placeholder="Paste to review, or drop a reply here…"></textarea>
     <button id="review">Review reply</button>
     <div id="result" role="status"></div>
+    <button id="repair" hidden>Copy a correction request</button>
     <button id="approve" hidden></button>
   </section>
   <details><summary>Shortcuts &amp; privacy</summary>

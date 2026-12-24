@@ -124,8 +124,11 @@ def preview(root, name, args):
 
 def validate_batch(request, calls):
     """OpenCode schedules siblings concurrently. Only independent work may share a step."""
-    if not isinstance(calls, list) or not 1 <= len(calls) <= 10:
-        raise ValueError("Use 1–10 independent calls per batch.")
+    max_calls = 30 if request.get("interactive") else 10
+    if not isinstance(calls, list) or not 1 <= len(calls) <= max_calls:
+        raise ValueError(
+            f"Use 1–{max_calls} independent calls. Ask the chat to split larger requests."
+        )
     targets = []
     for i, call in enumerate(calls, 1):
         if not isinstance(call, dict) or set(call) != {"tool", "args"}:

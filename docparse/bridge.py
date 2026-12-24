@@ -5,13 +5,13 @@ import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
 import secrets
 import socket
 import struct
 import sys
 import threading
 import time
+from pathlib import Path
 
 ORIGIN = "chrome-extension://aijonhbooacjcjbbeomkldngdljkajfh/"
 NAME = "org.webagent.queue"
@@ -89,16 +89,16 @@ class Queue:
 
     def handle(self, req):
         if req == {"ping": True}:
-            return dict(id=self.id)
+            return {"id": self.id}
         i = req.get("index") if isinstance(req, dict) else None
         if type(i) is int and 0 <= i < len(self.parts):
-            return dict(
-                id=self.id,
-                key=self.key,
-                total=len(self.parts),
-                index=i,
-                text=self.parts[i],
-            )
+            return {
+                "id": self.id,
+                "key": self.key,
+                "total": len(self.parts),
+                "index": i,
+                "text": self.parts[i],
+            }
 
     def close(self):
         if self.stop.is_set():
@@ -126,13 +126,13 @@ def install():
     path = folder / (NAME + ".json")
     path.write_bytes(
         encode(
-            dict(
-                name=NAME,
-                description="WebAgent document queue",
-                path=str(Path(__file__).resolve()),
-                type="stdio",
-                allowed_origins=[ORIGIN],
-            )
+            {
+                "name": NAME,
+                "description": "WebAgent document queue",
+                "path": str(Path(__file__).resolve()),
+                "type": "stdio",
+                "allowed_origins": [ORIGIN],
+            }
         )
     )
     print(path)
@@ -155,7 +155,7 @@ def main():
             reply = b""
         reply = (
             reply
-            or b'{"error":"Enable Brave sharing in Study relay or Copy in parts."}'
+            or b'{"error":"No active WebAgent connection. Choose a workflow below."}'
         )
         sys.stdout.buffer.write(struct.pack("=I", len(reply)) + reply)
         sys.stdout.buffer.flush()

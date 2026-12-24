@@ -22,6 +22,24 @@ BLOCK = re.compile(
 )
 
 
+def coding_json(raw, request, result):
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError as exc:
+        if not request.get("interactive"):
+            raise
+        if "Invalid control character" in exc.msg and not re.search(
+            r"[\x00-\x08\x0b\x0c\x0e-\x1f]", raw
+        ):
+            # Accept only literal whitespace in a copied string. Never guess quotes or braces.
+            data = json.loads(raw, strict=False)
+            result["normalized"] = True
+            return data
+        raise ValueError(
+            f"Invalid JSON on line {exc.lineno}, column {exc.colno}. Copy the complete code block or ask the chat to resend it."
+        ) from exc
+
+
 def parse_reply(request, text):
     text = text.strip()
     if not text or text == request["prompt"].strip():
@@ -47,14 +65,14 @@ def parse_reply(request, text):
     body = fenced[1].strip() if fenced else text
     batch = re.fullmatch(r"<opencode:tools>(.*?)</opencode:tools>", body, re.DOTALL)
     if batch and request.get("project"):
-        calls = json.loads(batch[1])
+        calls = coding_json(batch[1], request, result)
         validate_batch(request, calls)
         return {**result, "calls": calls}
     m = BLOCK.fullmatch(body)
     if request.get("project"):
         if not m or m[1] not in NATIVE or m[1] not in request["tools"]:
             raise ValueError("Expected one available OpenCode coding tool block.")
-        args = json.loads(m[2])
+        args = coding_json(m[2], request, result)
         validate(request["project"], m[1], args)
         return {**result, "tool": m[1], "args": args}
     if (

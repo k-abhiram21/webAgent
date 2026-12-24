@@ -4,7 +4,7 @@ function statusLine(msg, tone = "") {
   el("status").textContent = msg;
 }
 function stage() {
-  const step = reviewed || el("result").textContent ? 2 : done || el("reply").value ? 1 : 0;
+  const step = grouping() || reviewed || el("result").textContent ? 2 : done || el("reply").value ? 1 : 0;
   if (part?.relay && part.total && (done || part.total === 1)) {
     el("part").textContent = reviewed
       ? (reviewed.tool ? "Review tool request" : part.summary ? "Review checkpoint" : "Review final answer")
@@ -12,6 +12,7 @@ function stage() {
       : el("reply").value ? "Reply received"
       : done ? "Waiting for your reply" : part.status;
   }
+  if (grouping() && !reviewed) el("part").textContent = "Review the next group";
   [...el("steps").children].forEach((item,i) => {
     item.className = i === step ? "current" : i < step ? "passed" : "";
     item.setAttribute("aria-current",i === step ? "step" : "false");
@@ -61,6 +62,7 @@ function resetReview(clear = false) {
   if (clear) el("reply").value = "";
   reviewed = null;
   el("approve").hidden = true;
+  el("repair").hidden = true;
   el("result").textContent = "";
 }
 let reviewed = null;
@@ -71,6 +73,10 @@ function showReceipt() {
   if (node.textContent !== message) node.textContent = message;
   node.hidden = !message;
   node.className = part?.failed ? "warn" : "";
+}
+let partialTurn;
+function grouping() {
+  return part?.total && part.remaining && partialTurn !== part.turn;
 }
 function draw() {
   showReceipt();
@@ -84,13 +90,24 @@ function draw() {
   el("setup").hidden = !!part || busy;
   el("link").className = part ? "online" : "";
   el("link").textContent = part ? "Connected" : busy ? "Connecting" : "Offline";
-  el("outgoing").hidden = !part?.total;
+  el("outgoing").hidden = !part?.total || !!grouping();
+  el("partial").hidden = !grouping();
+  el("partial").disabled = busy;
   el("steps").hidden = !relay || waiting;
   el("mode").textContent = !part ? "LOCAL BRIDGE" : relay ? mode+" · OPENCODE" : "DOCUMENT QUEUE";
-  el("relay").hidden = !relay || waiting;
+  el("relay").hidden = !relay || waiting || (grouping() && !el("reply").value);
   document.body.classList.toggle("relay",relay);
   for (const id of ["nav","seek","advance","bar"]) el(id).hidden = relay && part.total <= 1;
   if (!relay || waiting) resetReview(true);
+  el("expand").hidden = !part?.canExpand;
+  el("expand").disabled = busy;
+  el("expand").textContent = part?.expanded ? "Show shorter results" : "Results shortened · Show full output";
+  el("remaining").hidden = !grouping() || !!el("reply").value;
+  el("remaining").textContent = "Review next group ("+(part?.remaining||0)+" left)";
+  el("hint").hidden = !part?.interactive;
+  el("hint").textContent = part?.summary ? "Paste the Markdown summary here. No tools can run." :
+    grouping() ? "Check this group before sending it to OpenCode. You can send the combined results afterward." :
+    "Copy the entire code block from the chat, or its final answer. Paste it here. Nothing runs on paste.";
   el("advance").hidden = true;
   for (const id of ["copy","retry","advance","drag","back","jump","go"])
     el(id).disabled = busy || !part || waiting;
@@ -132,9 +149,9 @@ function draw() {
   el("insert").textContent = part.total === 1 ? "Insert into chat" : "Insert part "+n+" into chat";
   el("bar").max = part.total;
   el("bar").value = progress.seen.size;
-  el("meta").textContent = part.text.length.toLocaleString()+" UTF-16 units · "+(done?"Recorded":"Ready to transfer");
-  if (part.session) el("meta").textContent += " · "+part.session.slice(-6);
-  if (part.budget) el("meta").textContent += " · "+part.budget.toLocaleString()+" token budget";
+  el("meta").textContent = part.text.length.toLocaleString()+" characters"+(done?" · Recorded":"");
+  if (part.session) el("meta").textContent += " · Session …"+part.session.slice(-6);
+  el("meta").title = part.budget ? part.budget.toLocaleString()+" token budget" : "";
   el("copy").textContent = "Copy next"+(shortcut?"  ·  "+shortcut:"");
   if (relay && part.total === 1) el("copy").textContent = "Copy prompt" + (shortcut ? " · "+shortcut : "");
   if (done && relay && part.total === 1) el("copy").textContent = "Re-copy prompt";
@@ -192,8 +209,12 @@ function connect() {
       await resume();
       const note = last == null ? "" : " Last transfer: "+(last+1)+".";
       statusLine("Restored "+progress.seen.size+" of "+part.total+"."+note+" Check the chat before continuing.");
+    } else if (first.remaining) {
+      statusLine("The previous group finished. Review the next group or share only the results so far.");
     } else if (first.summary) {
       statusLine("Send the summary request where indicated. Return only the Markdown checkpoint. Tools are disabled.");
+    } else if(first.interactive && !first.receipt) {
+      statusLine(/fresh/i.test(first.status) ? "Open a new ChatGPT or Gemini chat. Insert the prompt, send it there, then paste the reply below." : "Send this update in the same chat, then paste the reply below.");
     } else if (first.relay && first.receipt) {
       statusLine("Send the tool result to the same chat, then paste its next reply here.");
     } else statusLine(first.relay ? "Insert or copy the prompt, then send it in your web chat." : "Copy each part into the same chat, in order.");
@@ -209,6 +230,7 @@ function writeClipboard(text) {
   finally { field.remove(); }
 }
 function transfer({retry=false, drag=false, insert=false, deliberate=false} = {}) {
+  if (grouping()) return statusLine("Review the next group or choose Use current results only.");
   if (!part?.total || (retry && last == null) || (done && !retry && !deliberate)) return;
   if (!busy) statusLine(insert ? "Inserting into chat…" : drag ? "Recording drag…" : "Copying… Wait for confirmation.", "working");
   return run(() => navigator.locks.request("webagent-transfer", async () => {
@@ -336,6 +358,7 @@ setInterval(async () => {
 }, 650);
 
 el("reply").oninput = event => {
+  el("remaining").hidden = !grouping() || !!event.target.value;
   resetReview();
   stage();
   if (event.inputType === "insertFromPaste" && el("reply").value.trim()) {
@@ -374,7 +397,15 @@ async function respond(approve) {
       el("approve").textContent = part.summary ? "Submit checkpoint" : part.interactive && result.tool ? "Send to OpenCode" : ["batch","write","edit","shell"].includes(result.tool) ? "Review on desktop" : result.tool ? "Approve and run tool" : "Submit final answer";
       if(result.tool==="batch") {
         const summary=result.args.map(({tool,args},i)=>(i+1)+". "+tool+" · "+(args.path||args.pattern||"")).join("\n");
-        el("result").textContent=result.args.length+" parallel calls\n"+summary+"\n\n"+JSON.stringify(result.args,null,2);
+        const groups=result.args.length>10;
+        if(groups) el("approve").textContent="Send first 10 to OpenCode";
+        el("result").textContent=(groups?"Only the first 10 run now. Review the rest after this group.":result.args.length+" independent requests")+"\n"+summary+"\n\n"+JSON.stringify(result.args,null,2);
+      }
+      if (result.normalized) el("result").textContent="Copied line breaks or tabs were preserved. Check the exact arguments.\n"+el("result").textContent;
+      if(part.interactive && result.tool) {
+        const calls=result.tool==="batch"?result.args:[result];
+        const changes=calls.some(c=>["write","edit","shell"].includes(c.tool));
+        statusLine(changes?"Review the request below, then check each permission in OpenCode. Choose Allow once or Reject.":"These searches and reads run as soon as you send them to OpenCode. Check the paths first.");
       }
       if (reviewed.repeat) el("result").textContent = "Repeated reply. Check the previous turn.\n"+el("result").textContent;
       el("approve").hidden = false;
@@ -383,6 +414,7 @@ async function respond(approve) {
     resetReview();
     statusLine("Review failed. Check the details below.","warn");
     el("result").textContent = e.message;
+    el("repair").hidden = !part?.interactive || approve;
   } finally {
     busy = false;
     el("reply").readOnly = false;
@@ -393,3 +425,34 @@ async function respond(approve) {
 }
 el("review").onclick = () => respond(false);
 el("approve").onclick = () => respond(true);
+
+
+el("expand").onclick = () => run(async()=>{
+  part = await request({turn:part.turn,action:"expand"});
+  done=false;
+  syncProgress();
+  if(progress.seen.size) await resume();
+  statusLine("Check the preview. Send just one version of these results.");
+});
+el("partial").onclick = ()=>{
+  if (busy || !grouping()) return;
+  partialTurn=part.turn;
+  resetReview(true);
+  draw();
+  statusLine("Send these results to the same chat. The remaining requests will be discarded when you submit a new reply.");
+};
+el("remaining").onclick = async()=>{
+  if(busy || el("reply").value) return;
+  const turn=part.turn;
+  try {
+    const data=await request({turn,action:"remaining"});
+    if(part?.turn!==turn || el("reply").value) return;
+    el("reply").value=data.text;
+    await respond(false);
+  } catch(e){statusLine(e.message,"warn");}
+};
+el("repair").onclick = ()=>{
+  const correction = part.summary ? "Return only the requested Markdown summary with the ## Objective heading. No tool calls." :
+    "The reply could not be submitted. Resend only the complete XML code block with valid JSON, escaped newlines and quotes. Use project-relative paths, one change per file and at most ten independent calls. Run shell separately. Do not repeat any earlier successful actions.";
+  statusLine(writeClipboard(correction)?"Paste this request into the same chat. Replace the old reply below with its correction.":"Copy failed. Check panel focus and try again.");
+};

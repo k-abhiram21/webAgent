@@ -19,6 +19,7 @@ def poll(folder, queue, current):
     if current:
         key = current["id"]
         if not (folder / (key + ".request")).exists():
+            queue.receipt = ("", False)
             queue.publish(None, "Request withdrawn")
             return None
         text = queue.take(key)
@@ -30,6 +31,7 @@ def poll(folder, queue, current):
         except (ValueError, OSError, RecursionError):
             queue.publish(current, "Request changed. Review again")
             return current
+        queue.receipt = ("", False)
         status = "Answer received" if "text" in parsed else "Check OpenCode"
         queue.publish(
             None,
@@ -50,6 +52,31 @@ def poll(folder, queue, current):
             status = "Summarize · " + status
         elif request.get("checkpoint") and not request["continuation"]:
             status = "Checkpoint · Start in fresh chat"
+        elif request.get("outcome") and request["continuation"]:
+            status = "Send results to the same chat"
+        results = request.get("outcome", [])
+        failed = sum(bool(r.get("failed")) for r in results)
+        labels = {
+            "read": "Read",
+            "glob": "Find files",
+            "grep": "Search",
+            "shell": "Command",
+            "write": "Write",
+            "edit": "Edit",
+        }
+        names = ", ".join(
+            dict.fromkeys(labels.get(r["tool"], r["tool"]) for r in results)
+        )
+        receipt = (
+            f"{names} · {len(results) - failed} of {len(results)} succeeded"
+            if results
+            else ""
+        )
+        if failed:
+            receipt += f" · {failed} failed. Check the results before retrying."
+        if request.get("stopped"):
+            receipt += " Remaining group stopped. Check OpenCode before retrying."
+        queue.receipt = (receipt, bool(failed or request.get("stopped")))
         queue.publish(request, status)
         return request
     return None

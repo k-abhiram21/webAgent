@@ -197,11 +197,27 @@ function renderHistorySection(messages, config) {
     return `# Conversation history\n${rendered.join("\n")}`;
 }
 /** Render only the new user/tool messages for a same-chat continuation. */
-function renderDelta(messages, config) {
+function renderDelta(messages, config, brief) {
+    const count=messages.filter(m=>m.role==="tool").reduce((n,m)=>n+m.content.length,0);
+    const budget=Math.max(380,Math.floor(7700/Math.max(1,count)));
     const sections = [];
     for (const message of messages) {
         if (message.role !== "user" && message.role !== "tool")
             continue;
+        if(brief && message.role==="tool") {
+            for(const part of message.content){
+                const text=renderPart(part,config);
+                if(text.length<=budget){sections.push(text);continue;}
+                const head=Math.floor(budget*0.45);
+                const tail=Math.floor(budget*0.4);
+                const middle=text.slice(head,-tail);
+                const errors=middle.split("\n").filter(l=>/error|fail|exception|denied/i.test(l)).slice(0,3).map(l=>l.slice(0,180));
+                sections.push(text.slice(0,head)+"\n[Shortened output. Ask for a focused read or search.]" +
+                    (errors.length?"\nDiagnostics:\n"+errors.join("\n"):"")+"\n"+text.slice(-tail));
+                sections[sections.length-1]=sections.at(-1).toWellFormed();
+            }
+            continue;
+        }
         const rendered = renderMessage(message, config).trimEnd();
         if (rendered)
             sections.push(rendered);
@@ -255,7 +271,7 @@ export function renderRelayPrompt(options, config, prev, promptModeOverride) {
     const fps = messages.map((m) => sha1(renderMessage(m, config)));
     const toolFp = conversationToolFingerprint((options.tools ?? []));
     const staticBlock = renderStaticBlock(options, config);
-    const isContinuation = mode === "conversation" &&
+    const isContinuation = (mode === "conversation" || mode === "brief") &&
         prev !== undefined &&
         prev.toolFingerprint === toolFp &&
         fps.length >= prev.history.length &&
@@ -278,7 +294,7 @@ export function renderRelayPrompt(options, config, prev, promptModeOverride) {
     const anchor = prev.history.length;
     const extra = messages.slice(anchor);
     const sections = [];
-    const delta = renderDelta(extra, config);
+    const delta = renderDelta(extra, config, mode === "brief");
     if (delta)
         sections.push(delta);
     if (prev.needsFormatReminder)
