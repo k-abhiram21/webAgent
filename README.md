@@ -119,3 +119,11 @@ The v2 server plugin in `opencode/webagent.js` registers two explicit commands. 
 - `/study-relay` opens the separate tool-based workflow. **Open in WebAgent** carries selected files and the question into the offline composer.
 
 Review the preview before sharing. Long messages can exceed a chat's context or be converted into attachments by the chat application. Copied text includes all extracted sections unless filtered, including OCR errors. Diagrams and embedded images are not automatically described.
+
+## Copying long messages in parts
+
+Choose **Copy in parts…** in WebAgent to split the current preview, including the prompt. The ChatGPT preset caps each plain-text paste at 9,800 UTF-16 units including the part header, below the [documented 10,000-character attachment threshold](https://help.openai.com/en/articles/6825453-chatgpt-release-notes). Use **Custom** to set a smaller or larger limit for another chat. This is a paste size, not a token allowance.
+
+Click **Copy next** or press Ctrl+Enter in the dialog. Paste and send that part before copying another. Use the same conversation. **Re-copy last** restores a missed paste without moving forward. **Go to** resumes at a specific part. Changing the size restarts numbering, so start a new chat if you already sent some parts.
+
+The splitter prefers page, paragraph, line and word boundaries. It keeps source text intact. Short messages are copied unchanged. The headers ask the model to wait until the last part but can't guarantee that it will, or that the whole text fits its context.

@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .chunks import units
 from .core import IMAGES, clear_cache, extract, render, select
 from .picker import choose_files, configured_root
 
@@ -174,10 +175,15 @@ class Window(QMainWindow):
         self.stats.setMinimumHeight(58)
         right.addWidget(self.stats)
         self.copy_button = button("Copy full message", self.copy, True)
+        self.parts_button = button("Copy in parts…", self.copy_parts)
         self.export_button = button("Export…", self.save)
         self.selection_button = button("Copy selection", self.copy_selection)
         row(
-            right, self.export_button, self.selection_button, self.copy_button
+            right,
+            self.export_button,
+            self.selection_button,
+            self.parts_button,
+            self.copy_button,
         ).insertStretch(1)
         QShortcut("Ctrl+Return", self, activated=self.copy_button.click)
         self.copy_button.setToolTip(
@@ -381,7 +387,12 @@ class Window(QMainWindow):
     def refresh(self, *_):
         self.delay.stop()
         self.payload = ""
-        for b in (self.copy_button, self.export_button, self.selection_button):
+        for b in (
+            self.copy_button,
+            self.export_button,
+            self.selection_button,
+            self.parts_button,
+        ):
             b.setEnabled(False)
         self.preview.clear()
         self.stats.clear()
@@ -417,7 +428,12 @@ class Window(QMainWindow):
             else:
                 text = prompt + "\n\n--- Documents ---\n\n" + text
         self.payload = text
-        for b in (self.copy_button, self.export_button, self.selection_button):
+        for b in (
+            self.copy_button,
+            self.export_button,
+            self.selection_button,
+            self.parts_button,
+        ):
             b.setEnabled(True)
         filtered = (
             self.range.text().strip()
@@ -433,12 +449,24 @@ class Window(QMainWindow):
             info += "   ·   Low OCR confidence — check original"
         elif any(p["method"] == "OCR" for p in parts):
             info += "   ·   Check OCR for errors"
-        if len(text) > 10000:
-            info += "\nLong paste — check ChatGPT’s composer. If it creates an attachment, choose ‘Show in text field’ before sending."
+        if units(text) > 10000:
+            info += "\nLong message. Use Copy in parts for smaller pastes."
         missing = sum(not p["text"].strip() for p in parts)
         if missing:
             info += f"\n{missing} sections have no readable text. Check the originals."
         self.stats.setText(info)
+
+    def copy_parts(self):
+        from .parts_dialog import PartsDialog
+
+        if self.delay.isActive():
+            self.refresh()
+        if self.payload:
+            dialog = PartsDialog(self, self.payload)
+            try:
+                dialog.exec()
+            finally:
+                dialog.deleteLater()
 
     def copy_selection(self):
         c = self.preview.textCursor()
