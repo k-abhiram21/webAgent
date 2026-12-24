@@ -116,3 +116,37 @@ def test_panel_roundtrip(tmp_path, monkeypatch):
     finally:
         window.close()
     assert not panel.directory.exists()
+
+
+PASTED = r"""\<opencode:tool name="docparse_read_document">\
+{"path":"DAA/DAA UNIT-III.pdf","pages":"","mode":"auto","offset":0}\
+\</opencode:tool>"""
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_markdown_tool_copy(tmp_path, newline):
+    text = PASTED.replace("\n", newline)
+    result = parse_reply(REQUEST, text)
+    assert result["tool"] == "docparse_read_document"
+    assert result["args"] == dict(
+        path="DAA/DAA UNIT-III.pdf", pages="", mode="auto", offset=0
+    )
+    (tmp_path / "abc.request").touch()
+    submit(tmp_path, REQUEST, text)
+    assert json.loads((tmp_path / "abc.reply").read_text()) == result
+
+
+def test_preserve_json_escapes():
+    path = r'folder\notes "example".pdf'
+    text = PASTED.replace('"DAA/DAA UNIT-III.pdf"', json.dumps(path))
+    assert parse_reply(REQUEST, text)["args"]["path"] == path
+    assert parse_reply(REQUEST, text.replace(">", r"\>"))["args"]["path"] == path
+    for bad in [
+        PASTED + PASTED,
+        "Example: " + PASTED,
+        PASTED + " prose",
+        PASTED.replace("docparse_read_document", "shell"),
+        PASTED.replace("UNIT", "UN\\\nIT"),
+    ]:
+        with pytest.raises(ValueError):
+            parse_reply(REQUEST, bad)

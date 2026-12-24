@@ -15,7 +15,8 @@ TOOLS = {
     "extract_tables": ({"path"}, {"path": str, "pages": str}),
 }
 BLOCK = re.compile(
-    r"""<opencode:tool\s+name=["'](docparse_\w+)["']\s*>(.*?)</opencode:tool>""", re.S
+    r"""\\?<opencode:tool\s+name=["'](docparse_\w+)["']\s*\\?>(.*?)\\?</opencode:tool\\?>""",
+    re.S,
 )
 
 
@@ -33,7 +34,10 @@ def parse_reply(request, text):
             "Only one complete DocParse tool block is allowed. Remove surrounding prose."
         )
     name = m[1][9:]
-    args = json.loads(m[2])
+    # Markdown copies can escape angle brackets and add hard line breaks.
+    # Trim only breaks around the object. Never unescape JSON string contents.
+    body = re.sub(r"^\s*\\[ \t]*\r?\n|\\[ \t]*\r?\n\s*$", "", m[2])
+    args = json.loads(body)
     required, types = TOOLS[name]
     if name != "inspect_document":
         types = {**types, "offset": int}
