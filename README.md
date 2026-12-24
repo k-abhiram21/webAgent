@@ -87,3 +87,22 @@ uv run python -m pytest -q
 ```
 
 Fixtures are generated locally. Tests cover page ranges, cache invalidation, PDF extraction, clean JSON output, spreadsheet conversion, the Qt interface, and the MCP stdio connection and path boundaries.
+
+## WebAgent Relay (manual study mode)
+
+Run `webagent-relay` or `uv run webagent-relay` with the OpenCode v2 CLI installed. Place the panel beside a new chat in a browser you control. No browser extension, browser login credentials or model API key is required by the relay.
+
+1. Choose a notes directory before the first question. The panel tries the DocParse root in the default OpenCode JSON configuration. Ask a question and press Enter.
+2. Drag **Drag to chat** onto the chat input if supported, or use **Alt+C** in the panel and paste into the browser. Review the prompt and send it yourself.
+3. Drag selected response text into the lower box, or copy it and use **Alt+V** in the panel. Review the text and press **Ctrl+Enter**. A tool request must be a single DocParse block with valid JSON. A normal answer ends the turn.
+4. When the panel displays **Continue same chat**, transfer the new excerpt to that same chat. Ask follow-ups in the top field. Use **New chat** and a fresh browser conversation together to reset.
+
+Shortcuts are window-local. Dragging uses Qt text transfer, so the panel doesn't need to use the regular clipboard for it. Browser support varies. Normal clipboard actions use the shared system clipboard and may appear in clipboard history. Selecting text may also update the primary selection. No clipboard watcher runs. Nothing reads the web page or submits a reply automatically.
+
+Each panel launches OpenCode with a temporary local provider configuration and its own private directory. The provider sends only the six DocParse tools to the study prompt. The panel checks the pending request ID and restricts replies to a single approved document operation or plain text. It cannot authenticate which browser tab supplied manually transferred text. Review paths and contents before approving or sharing them. Vision can take a minute.
+
+Normal close clears the temporary exchange directory. A crash can leave temporary files. OpenCode's own session storage and DocParse's cache are separate. Global OpenCode plugins may still load. No global provider configuration is changed. If an exchange is interrupted, start a new chat.
+
+The conversation formatter in `docparse/relay/prompt.mjs` and helper functions in `util.mjs` are adapted from [opencode-human-relay](https://github.com/debarch777/opencode-human-relay/tree/4cdfc4e76124e063ffc8fc6ac2ae71ff8fa9d7f3) under the [MIT license](docparse/relay/LICENSE). The panel replaces the automatic clipboard watcher and shared request queue.
+
+Run the integration test with `WEBAGENT_E2E=1 QT_QPA_PLATFORM=offscreen uv run python -m pytest -q`. It uses a synthetic document, controlled replies and an offscreen clipboard.

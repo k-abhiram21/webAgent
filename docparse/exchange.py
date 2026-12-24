@@ -1,0 +1,116 @@
+"""Private, per-window transport for manually exchanged OpenCode turns."""
+
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+TOOLS = {
+    "list_documents": (set(), {"query": str}),
+    "inspect_document": ({"path"}, {"path": str}),
+    "read_document": ({"path"}, {"path": str, "pages": str, "mode": str}),
+    "read_image": ({"path"}, {"path": str, "mode": str}),
+    "search_documents": ({"paths", "query"}, {"paths": list, "query": str}),
+    "extract_tables": ({"path"}, {"path": str, "pages": str}),
+}
+BLOCK = re.compile(
+    r"""<opencode:tool\s+name=["'](docparse_\w+)["']\s*>(.*?)</opencode:tool>""", re.S
+)
+
+
+def parse_reply(request, text):
+    text = text.strip()
+    if not text or text == request["prompt"].strip():
+        raise ValueError("Enter the reply, not the outgoing prompt.")
+    result = {"id": request["id"]}
+    if "<opencode:" not in text.lower() and "</opencode:" not in text.lower():
+        return {**result, "text": text}
+    fenced = re.fullmatch(r"```(?:xml|html|text)?\s*\n(.*?)\n```", text, re.S)
+    m = BLOCK.fullmatch(fenced[1].strip() if fenced else text)
+    if not m or m[1] not in request["tools"] or m[1][9:] not in TOOLS:
+        raise ValueError(
+            "Only one complete DocParse tool block is allowed. Remove surrounding prose."
+        )
+    name = m[1][9:]
+    args = json.loads(m[2])
+    required, types = TOOLS[name]
+    if name != "inspect_document":
+        types = {**types, "offset": int}
+    if (
+        not isinstance(args, dict)
+        or not required <= args.keys()
+        or any(type(v) is not types.get(k) for k, v in args.items())
+    ):
+        raise ValueError(f"Check {name} arguments. Expected: {', '.join(types)}")
+    if "paths" in args and not (
+        1 <= len(args["paths"]) <= 10 and all(isinstance(p, str) for p in args["paths"])
+    ):
+        raise ValueError("Use a list of 1–10 document paths.")
+    if args.get("offset", 0) < 0 or args.get("mode", "auto") not in (
+        "auto",
+        "text",
+        "layout",
+        "advanced",
+        "ocr",
+        "vision",
+    ):
+        raise ValueError("Invalid offset or mode.")
+    return {**result, "tool": m[1], "args": args}
+
+
+def submit(folder, request, text):
+    result = parse_reply(request, text)
+    key = request["id"]
+    if not (folder / f"{key}.request").exists():
+        raise ValueError("This request is no longer active.")
+    tmp = folder / f"{key}.tmp"
+    tmp.write_text(json.dumps(result))
+    try:
+        os.link(tmp, folder / f"{key}.reply")
+    finally:
+        tmp.unlink()
+
+
+def setup(folder, root):
+    provider = Path(__file__).with_name("relay") / "provider.mjs"
+    server = {
+        "type": "local",
+        "command": [sys.executable, "-m", "docparse", "--mcp", "--root", str(root)],
+        "codemode": False,
+    }
+    config = {
+        "provider": {
+            "webagent": {
+                "npm": provider.as_uri(),
+                "name": "WebAgent",
+                "models": {"relay": {"name": "Manual Relay"}},
+            }
+        },
+        "agents": {
+            "notes": {
+                "description": "Manual document assistant",
+                "permissions": [
+                    {"action": "*", "resource": "*", "effect": "deny"},
+                    {"action": "docparse_*", "resource": "*", "effect": "allow"},
+                ],
+            }
+        },
+        "mcp": {"servers": {"docparse": server}},
+    }
+    (folder / "opencode.json").write_text(json.dumps(config))
+
+
+def command(question, session):
+    args = [
+        "run",
+        "--standalone",
+        "--format",
+        "json",
+        "--agent",
+        "notes",
+        "-m",
+        "webagent/relay",
+    ]
+    args += ["--session", session] if session else ["--title", "Document study"]
+    return args + ["--", question]
