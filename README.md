@@ -165,3 +165,14 @@ The splitter prefers page, paragraph, line and word boundaries. It keeps source 
 5. With the chat input focused, press **Ctrl+Shift+Y** once. Check the copied number, then paste and send. Wait until the chat is ready before repeating. Change the binding at `brave://extensions/shortcuts` if needed. **Copy next** and panel-local Ctrl+Enter are alternatives. **Re-copy last** keeps the next position. To avoid writing the clipboard, drag the preview using **Drag to chat** and advance manually after a successful drop.
 
 The extension requests side panel, Native Messaging and clipboard write permissions. It has no website access, reads no replies and does not send messages. The host serves individual parts from memory over a private runtime socket. Processes running under your Linux account can access the socket during sharing. Close the dialog or click **Stop sharing** to revoke access. The open panel checks for revocation every two seconds. Existing clipboard copies and clipboard history remain. To uninstall, remove the extension and its `org.webagent.queue.json` registration under `~/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts/`.
+
+## Study Relay in the Brave sidebar
+
+Reload WebAgent at `brave://extensions` after updating the checkout, then restart the desktop app. The existing Native Messaging registration works if the checkout stayed in place. For a first install, follow the Brave setup above.
+
+1. In **Study relay**, choose your notes folder, check **Share relay with Brave**, and ask a question. You can bring over a filtered preview from Documents first. Close any other shared queue. Leave WebAgent running.
+2. Open the extension or click **Connect**. Copy the prompt with **Ctrl+Shift+Y** or drag it to your chat. Long prompts use the 9,800-unit split automatically. Send all parts before reviewing the reply.
+3. Paste the response into **Reply from web chat** and click **Review reply**. Inspect the exact tool name and arguments, especially paths. Edit to invalidate the review. Choose **Approve and run tool** only for a call you intend to run, or **Submit final answer** for a normal response. Each review accepts up to 60,000 characters.
+4. OpenCode runs approved calls through the six DocParse tools. The next outgoing prompt appears automatically. Send it to the same web conversation. Start follow-up questions from the desktop.
+
+Sharing covers this relay session, including future questions, until you uncheck sharing, start a new chat, or close WebAgent. One reviewed reply can be pending per turn. Other processes under your Linux account can access this local socket during sharing, including submitting replies. Use it only in a trusted session. The extension has no page access and never reads your clipboard or sends a chat message.

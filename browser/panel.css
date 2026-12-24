@@ -2,3 +2,10 @@
 header, .row{display:flex;align-items:center;justify-content:space-between;gap:8px}header{padding:14px 16px;border-bottom:1px solid #dce3f0;background:white;font-size:19px}
 main{padding:14px 16px;display:grid;gap:9px}small{font-size:11px;font-weight:700;letter-spacing:1.4px;color:#556985}h1{margin:-6px 0 0;font-size:23px}progress{width:100%;height:9px;accent-color:#2054cf}
 button,input{background:white;border:1px solid #ced9ec;color:inherit;border-radius:8px;font:600 13px system-ui;padding:10px;cursor:pointer}button:hover:enabled{border-color:#2054cf}button:disabled{opacity:.48;cursor:default}input{width:72px;cursor:text}#copy{background:#214fc4;color:white;font-size:15px;padding:14px}#status{color:#096859;min-height:42px}#drag{cursor:grab}pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;border-radius:9px;background:white;border:1px solid #dce3f0;padding:12px;height:clamp(110px,26vh,390px);font:13px/1.5 system-ui}footer,#meta{font-size:12px;color:#506582}
+[hidden]{display:none!important}
+.relay #text{height:clamp(88px,15vh,190px)}
+.relay #text:empty{display:none}
+#relay{display:grid;gap:9px;border-top:1px solid #ced9ec;padding-top:14px}
+textarea{width:100%;resize:vertical;padding:10px;border:1px solid #b9c8dd;border-radius:8px;min-height:105px;font:14px/1.45 system-ui;color:inherit}
+#result{white-space:pre-wrap;overflow-wrap:anywhere;max-height:155px;overflow:auto;font:13px/1.5 monospace;color:#633b16}
+#approve{color:white;background:#106958}

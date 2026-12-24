@@ -76,3 +76,54 @@ def test_dialog_revokes_queue(runtime, monkeypatch):
     d.reject()
     app.processEvents()
     assert not Path(bridge.endpoint()).exists()
+
+
+def test_relay_turn_and_approval(runtime):
+    from docparse.relay_bridge import RelayQueue
+    from docparse.chunks import split_message
+
+    queue = RelayQueue()
+
+    def send(**data):
+        return json.loads(bridge.fetch(bridge.encode(data)))
+
+    try:
+        assert send(index=0)["total"] == 0
+        prompt = "Large prompt 🧠 " * 2300
+        request = {"id": "r1", "prompt": prompt, "tools": ["docparse_read_document"]}
+        queue.publish(request, "First prompt")
+        first = send(index=0)
+        assert first["relay"] and first["total"] > 1
+        assert [send(index=i)["text"] for i in range(first["total"])] == split_message(
+            prompt
+        )
+        turn = first["turn"]
+        assert "error" in send(
+            action="review",
+            turn=turn,
+            text='<opencode:tool name="shell">{}</opencode:tool>',
+        )
+        block = '<opencode:tool name="docparse_read_document">{"path":"demo.txt"}</opencode:tool>'
+        review = send(action="review", turn=turn, text=block)
+        assert review["args"] == {"path": "demo.txt"}
+        assert queue.take("r1") is None
+        token = review["token"]
+        assert "error" in send(action="approve", turn=turn, token="wrong")
+        assert send(action="approve", turn=turn, token=token)["accepted"]
+        assert "error" in send(action="approve", turn=turn, token=token)
+        assert queue.take("r2") is None
+        assert queue.take("r1") == block
+        assert queue.take("r1") is None
+        queue.publish(dict(request, id="r2"), "Continue")
+        current = send(ping=True)["turn"]
+        assert current != turn
+        assert "error" in send(action="review", turn=turn, text=block)
+        old = send(action="review", turn=current, text=block)
+        text = "answer " * 7000
+        final = send(action="review", turn=current, text=text)
+        assert final["tool"] is None
+        assert "error" in send(action="approve", turn=current, token=old["token"])
+        assert send(action="approve", turn=current, token=final["token"])["accepted"]
+        assert queue.take("r2") == text
+    finally:
+        queue.close()

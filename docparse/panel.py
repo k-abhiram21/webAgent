@@ -112,7 +112,13 @@ class Panel(QWidget):
                     box.addStretch()
 
         self.new = button("New chat", self.restart)
-        row(label("Study relay", "brand"), None, self.new)
+        self.bridge = None
+        self.share = QCheckBox("Share relay with Brave")
+        self.share.setToolTip(
+            "Share outgoing prompts and accept reviewed replies until you uncheck this or start a new chat."
+        )
+        self.share.toggled.connect(self.sharing)
+        row(label("Study relay", "brand"), None, self.share, self.new)
         self.folder = button("", self.choose)
         self.folder.setToolTip(
             "Choose the only folder available to DocParse in this chat"
@@ -172,7 +178,23 @@ class Panel(QWidget):
         row(label("Manual transfer only · No clipboard monitoring"), self.send)
         self.reset()
 
+    def sharing(self, enabled):
+        from .relay_bridge import RelayQueue
+
+        if enabled:
+            try:
+                self.bridge = RelayQueue()
+            except OSError as exc:
+                self.share.setChecked(False)
+                self.note.setText(f"Close any other shared queue before sharing. {exc}")
+                return
+            self.bridge.publish(self.req, self.state.text())
+        elif self.bridge:
+            self.bridge.close()
+            self.bridge = None
+
     def reset(self):
+        self.share.setChecked(False)
         self.timer.stop()
         self.attachment = ""
         self.attach.setChecked(False)
@@ -337,6 +359,8 @@ class Panel(QWidget):
         self.info.clear()
         self.note.clear()
         self.state.setText("Starting OpenCode…")
+        if self.bridge:
+            self.bridge.publish(None, self.state.text())
         self.answer = ""
         self.error = ""
         env = QProcessEnvironment.systemEnvironment()
@@ -351,7 +375,13 @@ class Panel(QWidget):
     def poll(self):
         if self.req:
             if (self.directory / (self.req["id"] + ".request")).exists():
+                if self.bridge:
+                    text = self.bridge.take(self.req["id"])
+                    if text is not None:
+                        self.send_reply(text)
                 return
+            if self.bridge:
+                self.bridge.publish(None, "Request withdrawn")
             self.req = None
             self.reply.clear()
             self.controls(False)
@@ -382,6 +412,8 @@ class Panel(QWidget):
             self.note.setText(
                 "Long paste may become an attachment." if units(text) > 10000 else ""
             )
+            if self.bridge:
+                self.bridge.publish(r, self.state.text())
             QApplication.alert(self, 2000)
             break
 
@@ -413,13 +445,21 @@ class Panel(QWidget):
             self.note.setText("Submit as final answer")
         self.send.setEnabled(True)
 
-    def send_reply(self):
-        if not self.req or not self.send.isEnabled():
+    def send_reply(self, approved=None):
+        if not self.req or (approved is None and not self.send.isEnabled()):
             return
         try:
-            submit(self.directory, self.req, self.reply.toPlainText())
+            submit(
+                self.directory,
+                self.req,
+                approved if approved is not None else self.reply.toPlainText(),
+            )
         except (ValueError, OSError) as e:
+            if self.bridge:
+                self.bridge.publish(self.req, "Submission failed. Check WebAgent.")
             return self.note.setText(str(e))
+        if self.bridge:
+            self.bridge.publish(None, "Processing reply…")
         self.req = None
         self.reply.clear()
         self.out.clear()
@@ -444,6 +484,8 @@ class Panel(QWidget):
             self.idle()
             self.state.setText("Could not start OpenCode")
             self.note.setText(self.proc.errorString())
+            if self.bridge:
+                self.bridge.publish(None, self.state.text())
 
     def finished(self, code, status):
         self.events()
@@ -467,7 +509,11 @@ class Panel(QWidget):
             self.note.setText("Ask a follow-up in the same chat.")
             self.question.clear()
 
+        if self.bridge:
+            self.bridge.publish(None, self.state.text())
+
     def stop(self):
+        self.share.setChecked(False)
         self.timer.stop()
         if self.proc.state() != QProcess.ProcessState.NotRunning:
             self.proc.terminate()

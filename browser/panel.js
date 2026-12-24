@@ -30,26 +30,49 @@ function send(index) {
   }
   return new Promise((resolve,reject) => {
     pending = {resolve,reject};
-    port.postMessage(index === null ? {ping:true} : {index});
+    port.postMessage(index === null ? {ping:true} : typeof index === "object" ? index : {index});
   });
 }
+function resetReview(clear = false) {
+  if (clear) el("reply").value = "";
+  reviewed = null;
+  el("approve").hidden = true;
+  el("result").textContent = "";
+}
+let reviewed = null;
 function draw() {
+  const relay = Boolean(part?.relay);
+  const waiting = relay && !part.total;
+  el("mode").textContent = relay ? "STUDY RELAY · OPENCODE" : "DOCUMENT QUEUE";
+  el("relay").hidden = !relay || waiting;
+  document.body.classList.toggle("relay",relay);
+  for (const id of ["nav","seek","advance","bar"]) el(id).hidden = relay && part.total <= 1;
+  if (!relay || waiting) resetReview(true);
   for (const id of ["copy","retry","advance","drag","back","jump","go"])
-    el(id).disabled = busy || !part;
+    el(id).disabled = busy || !part || waiting;
   el("connect").disabled = busy;
+  if (waiting) {
+    el("text").textContent = "";
+    el("part").textContent = part.status;
+    el("meta").textContent = "Start or continue your question in WebAgent.";
+    el("copy").textContent = "Waiting for a prompt";
+    return;
+  }
   if (!part) {
     el("text").textContent = "";
     el("part").textContent = "Waiting for WebAgent";
     el("bar").value = 0;
-    el("meta").textContent = "Share a message from Copy in parts.";
+    el("meta").textContent = "Enable sharing in Study relay or Copy in parts.";
     return;
   }
   const n = part.index + 1;
   el("part").textContent = done ? "Queue complete" : "Part "+n+" of "+part.total;
+  if (relay && part.total === 1) el("part").textContent = part.status;
   el("bar").max = part.total;
   el("bar").value = done ? n : n-1;
   el("meta").textContent = part.text.length.toLocaleString()+" UTF-16 units · "+(done?"Last part":"Ready to transfer");
   el("copy").textContent = "Copy next"+(shortcut?"  ·  "+shortcut:"");
+  if (relay && part.total === 1) el("copy").textContent = (done ? "Copy again" : "Copy prompt") + (shortcut ? " · "+shortcut : "");
   el("jump").max = part.total;
   el("jump").value = n;
   if(el("text").textContent !== part.text){
@@ -58,7 +81,7 @@ function draw() {
   }
   el("retry").disabled = busy || last == null;
   el("back").disabled = busy || (!done && !part.index);
-  for(const id of ["copy","drag","advance"]) el(id).disabled = busy || done;
+  for(const id of ["copy","drag","advance"]) el(id).disabled = busy || (done && !(relay && part.total === 1));
 }
 async function run(fn) {
   if (busy) return;
@@ -72,17 +95,18 @@ async function run(fn) {
 }
 async function get(i) {
   const result = await request(i);
-  if(result.id !== part.id) throw Error("Queue changed.");
+  if(result.id !== part.id || result.turn !== part.turn) throw Error("Queue changed.");
   return result;
 }
 function connect() {
   return run(async () => {
     const first = await request(0);
-    if (part?.id === first.id) return statusLine("Still connected. Position kept.");
+    if (part?.id === first.id && part.turn === first.turn) return statusLine("Still connected. Position kept.");
+    resetReview(true);
     part = first;
     done = false;
     last = null;
-    statusLine("Connected. Check the preview before copying.");
+    statusLine(first.relay ? first.status : "Connected. Check the preview before copying.");
   });
 }
 async function advance() {
@@ -90,6 +114,8 @@ async function advance() {
   else part = await get(part.index+1);
 }
 function copy(retry=false) {
+  if (!part?.total) return;
+  if (part.relay && done && part.total === 1) retry = true;
   if(!part || (retry ? last == null : done)) return;
   return run(async () => {
     const item = await get(retry ? last : part.index);
@@ -117,7 +143,7 @@ el("retry").onclick = () => copy(true);
 el("back").onclick = () => show(part.index - (done?0:1));
 el("go").onclick = () => show(Number(el("jump").value)-1);
 el("drag").ondragstart = e => {
-  if(!part || busy || done) return e.preventDefault();
+  if(!part?.total || busy || (done && part.total > 1)) return e.preventDefault();
   e.dataTransfer.setData("text/plain",part.text);
   e.dataTransfer.effectAllowed="copy";
 };
@@ -134,7 +160,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   return true;
 });
 document.addEventListener("keydown",e=>{
-  if(e.ctrlKey && e.key==="Enter"){e.preventDefault();copy();}
+  if(e.target !== el("reply") && e.ctrlKey && e.key==="Enter"){e.preventDefault();copy();}
 });
 connect();
 
@@ -143,7 +169,9 @@ setInterval(async () => {
   if(!part || busy || pending) return;
   try {
     const info = await request(null);
+    if (busy) return;
     if(info.id !== part?.id) throw Error("Queue changed.");
+    if (info.turn !== part.turn) await connect();
   } catch(e) {
     if (busy) return; // The pending copy checks the queue ID independently.
     part = last = null;
@@ -151,4 +179,43 @@ setInterval(async () => {
     statusLine(e.message+" Click Connect to retry.");
     draw();
   }
-}, 2000);
+}, 650);
+
+el("reply").oninput = () => resetReview();
+async function respond(approve) {
+  if (busy || !part?.relay || !part.total) return;
+  const text = el("reply").value;
+  if (approve && (!reviewed || reviewed.text !== text)) return resetReview();
+  busy = true;
+  el("reply").readOnly = true;
+  el("review").disabled = el("approve").disabled = true;
+  try {
+    const result = await request(approve
+      ? {turn:part.turn, action:"approve", token:reviewed.token}
+      : {turn:part.turn, action:"review", text});
+    if (approve) {
+      if (!result.accepted) throw Error("Reply was not accepted.");
+      resetReview(true);
+      part.total = 0;
+      part.status = "Processing reply…";
+      statusLine("Waiting for OpenCode…");
+    } else {
+      reviewed = {text, token:result.token};
+      el("result").textContent = result.tool
+        ? result.tool+"\n"+JSON.stringify(result.args,null,2)
+        : "Final answer · No tool call";
+      el("approve").textContent = result.tool ? "Approve and run tool" : "Submit final answer";
+      el("approve").hidden = false;
+    }
+  } catch (e) {
+    resetReview();
+    el("result").textContent = e.message;
+  } finally {
+    busy = false;
+    el("reply").readOnly = false;
+    el("review").disabled = el("approve").disabled = false;
+    draw();
+  }
+}
+el("review").onclick = () => respond(false);
+el("approve").onclick = () => respond(true);

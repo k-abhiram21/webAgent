@@ -15,6 +15,9 @@ ORIGIN = "chrome-extension://aijonhbooacjcjbbeomkldngdljkajfh/"
 NAME = "org.webagent.queue"
 
 
+MAX_FRAME = 512 * 1024
+
+
 def endpoint():
     root = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
     st = root.stat()
@@ -55,26 +58,21 @@ class Queue:
                 client, _ = self.sock.accept()
                 with client:
                     client.settimeout(0.5)
-                    data = client.makefile("rb").readline(512)
-                    req = json.loads(data)
-                    if req == {"ping": True}:
-                        client.sendall(encode(dict(id=self.id)))
+                    data = client.makefile("rb").readline(MAX_FRAME + 1)
+                    if len(data) > MAX_FRAME or self.stop.is_set():
                         continue
-                    i = req.get("index") if isinstance(req, dict) else None
-                    if type(i) is not int or not 0 <= i < len(self.parts):
-                        continue
-                    client.sendall(
-                        encode(
-                            dict(
-                                id=self.id,
-                                total=len(self.parts),
-                                index=i,
-                                text=self.parts[i],
-                            )
-                        )
-                    )
-            except (ValueError, OSError):
+                    response = self.handle(json.loads(data))
+                    if response is not None:
+                        client.sendall(encode(response))
+            except (ValueError, OSError, RecursionError):
                 continue
+
+    def handle(self, req):
+        if req == {"ping": True}:
+            return dict(id=self.id)
+        i = req.get("index") if isinstance(req, dict) else None
+        if type(i) is int and 0 <= i < len(self.parts):
+            return dict(id=self.id, total=len(self.parts), index=i, text=self.parts[i])
 
     def close(self):
         if self.stop.is_set():
@@ -123,13 +121,16 @@ def main():
     src = sys.stdin.buffer
     while head := src.read(4):
         size = struct.unpack("=I", head)[0]
-        if not 0 < size <= 256:
+        if not 0 < size < MAX_FRAME:
             return
         try:
             reply = fetch(src.read(size))
         except OSError:
             reply = b""
-        reply = reply or b'{"error":"Open Copy in parts and enable Share with Brave."}'
+        reply = (
+            reply
+            or b'{"error":"Enable Brave sharing in Study relay or Copy in parts."}'
+        )
         sys.stdout.buffer.write(struct.pack("=I", len(reply)) + reply)
         sys.stdout.buffer.flush()
 
