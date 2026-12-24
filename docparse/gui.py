@@ -24,7 +24,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .core import FORMATS, IMAGES, clear_cache, extract, render, select
+from .core import IMAGES, clear_cache, extract, render, select
+from .picker import choose_files, configured_root
 
 STYLE = """
 QWidget {background:#f4f6fb;color:#182842;font:14px 'Noto Sans'}
@@ -186,16 +187,7 @@ class Window(QMainWindow):
         )
 
     def browse(self):
-        self.add(
-            QFileDialog.getOpenFileNames(
-                self,
-                "Add documents",
-                "",
-                "Documents ("
-                + " ".join("*." + x for x in sorted(FORMATS))
-                + ");;All files (*)",
-            )[0]
-        )
+        self.add(choose_files(self, configured_root()))
 
     def original(self):
         i = self.list.currentRow()

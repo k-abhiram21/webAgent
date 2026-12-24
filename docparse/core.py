@@ -36,7 +36,7 @@ TEXT = set(
     ]
 )
 IMAGES = set(["png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff"])
-FORMATS = TEXT | IMAGES | set(["pdf", "docx", "pptx", "xlsx", "csv", "tsv"])
+FORMATS = TEXT | IMAGES | set(["pdf", "doc", "docx", "pptx", "xlsx", "csv", "tsv"])
 CACHE = Path(os.getenv("XDG_CACHE_HOME", Path.home() / ".cache")) / "webagent-docparse"
 
 
@@ -158,7 +158,40 @@ def pdf_page(page, mode):
 
 
 def office(path, ext):
-    if ext == "docx":
+    if ext == "doc":
+        import shutil
+
+        config = (
+            Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+            / "docparse/soffice.path"
+        )
+        exe = shutil.which("soffice") or (
+            config.read_text().strip() if config.exists() else None
+        )
+        if not exe:
+            raise ValueError("Install LibreOffice to read legacy .doc files.")
+        with tempfile.TemporaryDirectory() as folder:
+            dest = Path(folder)
+            subprocess.run(
+                [
+                    exe,
+                    "-env:UserInstallation=" + (dest / "profile").as_uri(),
+                    "--headless",
+                    "--convert-to",
+                    "txt:Text (encoded):UTF8",
+                    "--outdir",
+                    folder,
+                    str(path.resolve()),
+                ],
+                check=True,
+                capture_output=True,
+                timeout=60,
+            )
+            output = dest / (path.stem + ".txt")
+            if not output.exists():
+                raise ValueError("LibreOffice could not convert this Word document.")
+            yield "Document", output.read_text(encoding="utf-8-sig")
+    elif ext == "docx":
         from docx import Document
 
         d = Document(path)

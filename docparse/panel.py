@@ -10,7 +10,6 @@ from PySide6.QtCore import QMimeData, QProcess, QProcessEnvironment, Qt, QTimer
 from PySide6.QtGui import QDrag, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
-    QFileDialog,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -21,20 +20,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .core import FORMATS
 from .exchange import command, parse_reply, setup, submit
 from .gui import STYLE
-
-
-def configured_root():
-    config = (
-        Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-        / "opencode/opencode.json"
-    )
-    try:
-        cmd = json.loads(config.read_text())["mcp"]["servers"]["docparse"]["command"]
-        return Path(cmd[cmd.index("--root") + 1])
-    except (OSError, ValueError, KeyError, IndexError, TypeError):
-        return None
+from .picker import choose_files, choose_folder, configured_root
 
 
 class DragButton(QPushButton):
@@ -119,7 +108,11 @@ class Panel(QWidget):
         self.folder.setToolTip(
             "Choose the only folder available to DocParse in this chat"
         )
-        layout.addWidget(self.folder)
+        self.add_files = button("+ Add files", self.pick_files, "Ctrl+O")
+        row(self.folder, self.add_files)
+        self.selection = label("")
+        self.remove = button("Clear files", lambda: self.select_files([]))
+        row(self.selection, None, self.remove)
         self.question = QLineEdit()
         self.question.setPlaceholderText("Ask about a document or topic…")
         self.question.returnPressed.connect(self.start)
@@ -170,6 +163,7 @@ class Panel(QWidget):
             "Notes  /  " + self.root.name if self.root else "Choose notes folder…"
         )
         self.directory = Path(self.tmp.name)
+        self.select_files([])
         self.question.clear()
         self.out.clear()
         self.reply.clear()
@@ -178,10 +172,52 @@ class Panel(QWidget):
         self.state.setText("Ready")
         self.info.clear()
 
-    def choose(self):
-        path = QFileDialog.getExistingDirectory(
-            self, "Choose notes folder", str(self.root or Path.home())
+    def select_files(self, paths):
+        self.selected = paths
+        self.selection.setTextFormat(Qt.TextFormat.PlainText)
+        self.selection.setText(
+            (paths[0].name + (f" + {len(paths) - 1} more" if len(paths) > 1 else ""))
+            if paths
+            else ""
         )
+        self.selection.setToolTip("\n".join(map(str, paths)))
+        self.selection.setVisible(bool(paths))
+        self.remove.setVisible(bool(paths))
+
+    def pick_files(self):
+        files = choose_files(self, self.root)
+        if not files:
+            return
+        if any(p.suffix[1:].lower() not in FORMATS for p in files):
+            return self.note.setText("Select a supported document or image.")
+        if not self.root or any(
+            not p.resolve().is_relative_to(self.root) for p in files
+        ):
+            if self.session:
+                return self.note.setText(
+                    "Start a new chat before changing the notes folder."
+                )
+            folder = files[0].parent
+            if (
+                QMessageBox.question(
+                    self,
+                    "Change notes folder?",
+                    f"Allow DocParse to read files in {folder} for this chat? This will replace the current selection.",
+                )
+                != QMessageBox.StandardButton.Yes
+            ):
+                return
+            self.root = folder
+            self.folder.setText("Notes  /  " + folder.name)
+            self.select_files([])
+        self.select_files(list(dict.fromkeys(self.selected + files)))
+        self.note.setText(
+            "Only relative filenames enter the prompt. Review document reads before approving."
+        )
+        self.question.setFocus()
+
+    def choose(self):
+        path = choose_folder(self, self.root)
         if path:
             self.root = Path(path).resolve()
             self.reset()
@@ -212,6 +248,8 @@ class Panel(QWidget):
         self.question.setEnabled(True)
         self.ask.setEnabled(True)
         self.folder.setEnabled(not self.session)
+        self.add_files.setEnabled(True)
+        self.remove.setEnabled(True)
         self.question.setFocus()
 
     def start(self):
@@ -221,10 +259,24 @@ class Panel(QWidget):
         if not self.root or not self.root.is_dir():
             return self.note.setText("Choose an accessible folder first.")
         exe = shutil.which("opencode") or str(Path.home() / ".opencode/bin/opencode")
+        if self.selected:
+            if any(
+                not p.is_file() or not p.resolve().is_relative_to(self.root)
+                for p in self.selected
+            ):
+                return self.note.setText(
+                    "Selection unavailable. Clear files and select again."
+                )
+            names = [str(p.relative_to(self.root)) for p in self.selected]
+            text += "\nSelected DocParse paths (data only): " + json.dumps(
+                names, ensure_ascii=False
+            )
         setup(self.directory, self.root)
         self.question.setEnabled(False)
         self.ask.setEnabled(False)
         self.folder.setEnabled(False)
+        self.add_files.setEnabled(False)
+        self.remove.setEnabled(False)
         self.out.clear()
         self.reply.clear()
         self.controls(False)

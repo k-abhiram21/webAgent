@@ -209,3 +209,21 @@ def test_vision_gui(tmp_path, monkeypatch):
     w.list.setCurrentRow(0)
     assert "original" in w.preview.toPlainText()
     w.close()
+
+
+def test_document_picker(tmp_path, monkeypatch):
+    from docparse import picker
+
+    docs = [tmp_path / "Notes 1.pdf", tmp_path / "notes.docx", tmp_path / "lab.doc"]
+
+    def native(parent, args):
+        assert "--multiple" in args and "--separate-output" in args
+        assert args[-2] == str(tmp_path)
+        for suffix in ("*.pdf", "*.docx", "*.doc", "*.png"):
+            assert suffix in args[-1].split(";;")[0]
+        return list(map(str, docs))
+
+    monkeypatch.setattr(picker, "native", native)
+    assert picker.choose_files(None, tmp_path) == docs
+    monkeypatch.setattr(picker, "native", lambda *_: [])
+    assert picker.choose_files(None, tmp_path) == []

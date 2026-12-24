@@ -11,6 +11,8 @@ uv sync --locked --python 3.12
 uv run docparse
 ```
 
+Use **Add files** (Ctrl+O) in either interface to open the native KDE file dialog at your configured notes folder. Open a course subfolder and select one or more files. Other desktops use Qt's file dialog. Relay includes only selected relative filenames in your question and requests the text through DocParse.
+
 Drop files into the window or use **Paste image**. Select a file, enter a page range, or filter sections by a phrase. **Copy preview** copies everything visible in the filtered preview. **Copy selection** copies highlighted text only. **Combine all documents** searches across imported files. Use **View original** for PDFs and images, including OCR checks. **Export** saves the displayed format. To reprocess a PDF, change mode before adding it again.
 
 ## CLI
@@ -35,7 +37,7 @@ Files are merged in argument order by default. CLI export refuses to overwrite e
 - **Auto** uses native PDF text and switches to Tesseract for sparse or broken pages. Images use English OCR. Low-confidence OCR is labeled. Even high-confidence results can contain mistakes.
 - **Text** reads embedded PDF text only. **OCR** forces recognition, useful for pages that mix a text header and scanned content.
 - **Layout** detects PDF tables and renders rows as Markdown. **Advanced** uses PyMuPDF4LLM for more complex PDFs. Both can miss figures or change reading order.
-- DOCX, PPTX and XLSX use native Python format readers. Spreadsheet formulas depend on stored calculation results. CSV, TSV and common UTF-8 text files are also supported. Legacy binary Office formats are unsupported. Handwriting and equations need manual review. Embedded Office pictures are not processed.
+- DOCX, PPTX and XLSX use native Python format readers. Spreadsheet formulas depend on stored calculation results. CSV, TSV and common UTF-8 text files are also supported. Legacy Word (.doc) uses LibreOffice headless conversion to text. Install LibreOffice on PATH or put the absolute soffice executable path in ~/.config/docparse/soffice.path. Older .xls and .ppt are unsupported. Handwriting and equations need manual review. Embedded Office pictures are not processed.
 
 ## Optional local vision
 
