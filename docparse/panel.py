@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 
 from .core import FORMATS
 from .exchange import command, parse_reply, setup, submit
-from .gui import STYLE
+from .soft_ui import STYLE, Surface, finish
 from .chunks import units
 from .picker import choose_files, choose_folder, configured_root
 
@@ -63,7 +63,7 @@ class Reply(QPlainTextEdit):
             self.setFocus()
 
 
-class Panel(QWidget):
+class Panel(Surface):
     def __init__(self, root=None, composer=None):
         super().__init__()
         self.composer = composer
@@ -201,6 +201,7 @@ class Panel(QWidget):
         )
         self.reply.textChanged.connect(self.check)
         row(label("Manual approval"), None, self.send)
+        finish(self)
         self.reset()
 
     def sharing(self, enabled):

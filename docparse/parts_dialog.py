@@ -1,5 +1,6 @@
 """A manual copy queue. The original preview stays frozen while this is open."""
 
+from .soft_ui import finish, STYLE
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QShortcut
 from PySide6.QtWidgets import (
@@ -97,6 +98,9 @@ class PartsDialog(QDialog):
         self.presence = QTimer(self)
         self.presence.timeout.connect(self.browser_state)
         row(self.share, self.connection)
+        if not self.parent():
+            self.setStyleSheet(STYLE)
+        finish(self)
         self.rebuild()
 
     def sharing(self, enabled):

@@ -34,35 +34,7 @@ from .core import IMAGES, clear_cache, extract, pages, render, select
 from .picker import choose_files, configured_root
 from .smart import priority_pages, report, supplement
 
-STYLE = """
-QWidget {background:#f4f5fa;color:#191e36;font:13px 'Noto Sans'}
-QTabWidget::pane {border:0;border-top:1px solid #dce1ee}
-QTabBar::tab {padding:13px 23px;color:#56617b;font-weight:600;border-bottom:3px solid transparent}
-QTabBar::tab:selected {color:#4944cf;border-bottom-color:#4944cf;background:white}
-QTabBar::tab:hover:!selected {background:#e9ebf7}
-QWidget#card {background:#ffffff;border:1px solid #dce1ee;border-radius:14px}
-QLabel,QCheckBox {background:transparent}
-QLabel#brand {font-size:19px;font-weight:bold;letter-spacing:-.5px}
-QLabel#minor {color:#56617b;font-size:12px}
-QLabel#state,QLabel#notice {color:#096955;background:#e1f6ef;font-weight:600;border-radius:7px;padding:7px}
-QLabel#warning {color:#8f401a;background:#fff0dc;border-radius:7px;padding:7px}
-QLabel#eyebrow {color:#4944cf;font-size:11px;letter-spacing:1px;font-weight:bold}
-QListWidget,QPlainTextEdit,QLineEdit,QComboBox,QSpinBox,QPushButton {background:#fff;border:1px solid #dce1ee;border-radius:8px;padding:7px;selection-background-color:#dfdfff;selection-color:#20204c}
-QListWidget,QPlainTextEdit {background:#f7f8fc;padding:10px}
-QListWidget::item {padding:9px 4px;border-radius:6px}
-QListWidget::item:selected {background:#e5e5ff;color:#34309f}
-QPushButton {font-weight:600;padding:8px 12px}
-QPushButton:hover,QPushButton:focus,QPlainTextEdit:focus,QLineEdit:focus,QComboBox:focus {border-color:#7167ed}
-QPushButton:checked,QCheckBox:checked {color:#096955;font-weight:600}
-QPushButton:checked {background:#dcf6ed;border-color:#a6dfcc}
-QPushButton#main {background:#4944cf;color:white;border:1px solid #4944cf}
-QPushButton#main:hover {background:#3933ae}
-QPushButton:disabled,QPushButton#main:disabled,QLineEdit:disabled {background:#eff1f7;color:#78829b;border-color:#e5e8f0}
-QCheckBox::indicator {background:white;border:1px solid #96a0b7;border-radius:4px;width:14px;height:14px}
-QCheckBox::indicator:checked {background:#4944cf;border:3px solid #cbc8ff;width:10px;height:10px}
-QProgressBar {border:0;background:#e0e3ee;border-radius:3px}
-QProgressBar::chunk {background:#4944cf;border-radius:3px}
-"""
+from .soft_ui import STYLE, Surface, finish
 
 
 class Worker(QThread):
@@ -104,7 +76,7 @@ class Window(QMainWindow):
         self.queue = []
         self.worker = None
         self.inputs = set()
-        root = QWidget()
+        root = Surface()
         self.tabs = QTabWidget()
         self.tabs.addTab(root, "Documents")
         self.setCentralWidget(self.tabs)
@@ -279,6 +251,7 @@ class Window(QMainWindow):
             QKeySequence.StandardKey.Paste, self.preview, activated=self.paste
         ).setContext(Qt.ShortcutContext.WidgetShortcut)
         self.prompt.setPlainText(os.environ.pop("WEBAGENT_INITIAL_PROMPT", ""))
+        finish(root)
         self.add(files)
 
     def diagram(self):
@@ -422,6 +395,7 @@ class Window(QMainWindow):
 
         page.valueChanged.connect(show_page)
         show_page()
+        finish(dialog)
         dialog.exec()
 
     def quality_report(self):
@@ -480,6 +454,7 @@ class Window(QMainWindow):
             self.start_next()
 
         action.clicked.connect(run)
+        finish(dialog)
         dialog.exec()
 
     def vision(self):

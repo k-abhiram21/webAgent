@@ -3,6 +3,7 @@
 from collections import defaultdict
 from threading import Event
 
+from .soft_ui import finish, STYLE
 from PySide6.QtCore import QPointF, QRectF, Qt, QThread
 from PySide6.QtGui import (
     QColor,
@@ -241,6 +242,9 @@ class DiagramDialog(QDialog):
         self.region.currentTextChanged.connect(self.load)
         self.drafts = {}
         self.key = None
+        if not self.parent():
+            self.setStyleSheet(STYLE)
+        finish(self)
         self.load()
 
     def load(self):
