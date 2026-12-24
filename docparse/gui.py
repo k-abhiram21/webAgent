@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPlainTextEdit,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -34,23 +35,39 @@ from .picker import choose_files, configured_root
 from .smart import priority_pages, report, supplement
 
 STYLE = """
-QWidget {background:#f4f6fb;color:#182842;font:14px 'Noto Sans'}
-QLabel#brand {font-size:24px;font-weight:bold;letter-spacing:-1px}
-QLabel#minor {color:#506580;font-size:12px}
-QListWidget,QPlainTextEdit,QLineEdit,QComboBox,QPushButton {background:white;border:1px solid #d3dce9;border-radius:7px;padding:8px;selection-background-color:#c5e6ff;selection-color:#102c44}
-QListWidget::item {padding:10px 4px;border-radius:5px}
-QListWidget::item:selected {background:#dce7fe;color:#184394}
-QPushButton {font-weight:600;padding:8px 14px}
-QPushButton:hover {border-color:#345dcf}
-QPushButton#main {background:#244fc1;color:white;border:none;padding:10px 17px}
-QPushButton#main:hover {background:#113791}
-QCheckBox::indicator {background:white;border:1px solid #93a2bf;border-radius:4px;width:14px;height:14px}
-QCheckBox::indicator:checked {background:#244fc1}
+QWidget {background:#f4f5fa;color:#191e36;font:13px 'Noto Sans'}
+QTabWidget::pane {border:0;border-top:1px solid #dce1ee}
+QTabBar::tab {padding:13px 23px;color:#56617b;font-weight:600;border-bottom:3px solid transparent}
+QTabBar::tab:selected {color:#4944cf;border-bottom-color:#4944cf;background:white}
+QTabBar::tab:hover:!selected {background:#e9ebf7}
+QWidget#card {background:#ffffff;border:1px solid #dce1ee;border-radius:14px}
+QLabel,QCheckBox {background:transparent}
+QLabel#brand {font-size:19px;font-weight:bold;letter-spacing:-.5px}
+QLabel#minor {color:#56617b;font-size:12px}
+QLabel#state,QLabel#notice {color:#096955;background:#e1f6ef;font-weight:600;border-radius:7px;padding:7px}
+QLabel#warning {color:#8f401a;background:#fff0dc;border-radius:7px;padding:7px}
+QLabel#eyebrow {color:#4944cf;font-size:11px;letter-spacing:1px;font-weight:bold}
+QListWidget,QPlainTextEdit,QLineEdit,QComboBox,QSpinBox,QPushButton {background:#fff;border:1px solid #dce1ee;border-radius:8px;padding:7px;selection-background-color:#dfdfff;selection-color:#20204c}
+QListWidget,QPlainTextEdit {background:#f7f8fc;padding:10px}
+QListWidget::item {padding:9px 4px;border-radius:6px}
+QListWidget::item:selected {background:#e5e5ff;color:#34309f}
+QPushButton {font-weight:600;padding:8px 12px}
+QPushButton:hover,QPushButton:focus,QPlainTextEdit:focus,QLineEdit:focus,QComboBox:focus {border-color:#7167ed}
+QPushButton:checked,QCheckBox:checked {color:#096955;font-weight:600}
+QPushButton:checked {background:#dcf6ed;border-color:#a6dfcc}
+QPushButton#main {background:#4944cf;color:white;border:1px solid #4944cf}
+QPushButton#main:hover {background:#3933ae}
+QPushButton:disabled,QPushButton#main:disabled,QLineEdit:disabled {background:#eff1f7;color:#78829b;border-color:#e5e8f0}
+QCheckBox::indicator {background:white;border:1px solid #96a0b7;border-radius:4px;width:14px;height:14px}
+QCheckBox::indicator:checked {background:#4944cf;border:3px solid #cbc8ff;width:10px;height:10px}
+QProgressBar {border:0;background:#e0e3ee;border-radius:3px}
+QProgressBar::chunk {background:#4944cf;border-radius:3px}
 """
 
 
 class Worker(QThread):
     progress = Signal(str)
+    count = Signal(int, int)
     ready = Signal(object)
     failed = Signal(str)
 
@@ -63,7 +80,12 @@ class Worker(QThread):
         try:
             self.ready.emit(
                 extract(
-                    path, spec, mode=mode, private=private, progress=self.progress.emit
+                    path,
+                    spec,
+                    mode=mode,
+                    private=private,
+                    progress=self.progress.emit,
+                    on_count=self.count.emit,
                 )
             )
         except Exception as e:
@@ -90,13 +112,27 @@ class Window(QMainWindow):
 
         self.relay = Panel(composer=self)
         self.tabs.addTab(self.relay, "Study relay")
+        for index in (0, 1):
+            QShortcut(
+                f"Ctrl+{index + 1}",
+                self,
+                activated=lambda i=index: self.tabs.setCurrentIndex(i),
+            )
+            self.tabs.setTabToolTip(index, f"Ctrl+{index + 1}")
         layout = QHBoxLayout(root)
-        layout.setContentsMargins(22, 22, 22, 22)
-        layout.setSpacing(20)
-        left = QVBoxLayout()
-        right = QVBoxLayout()
-        layout.addLayout(left)
-        layout.addLayout(right, 1)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(14)
+
+        def card(stretch):
+            group = QWidget()
+            group.setObjectName("card")
+            layout.addWidget(group, stretch)
+            column = QVBoxLayout(group)
+            column.setContentsMargins(16, 16, 16, 16)
+            column.setSpacing(9)
+            return column
+
+        left, right = card(0), card(1)
 
         def label(t, minor=True):
             x = QLabel(t)
@@ -118,7 +154,9 @@ class Window(QMainWindow):
             return r
 
         left.addWidget(label("WebAgent", False))
-        left.addWidget(label("LOCAL DOCUMENTS"))
+        self.source_title = label("LOCAL DOCUMENTS")
+        self.source_title.setObjectName("eyebrow")
+        left.addWidget(self.source_title)
         row(
             left,
             button("+ Add files", self.browse, True),
@@ -151,9 +189,16 @@ class Window(QMainWindow):
         left.addWidget(button("Read page with local vision", self.vision))
 
         row(left, button("Clear list", self.clear), button("Clear cache", self.purge))
+        self.meter = QProgressBar()
+        self.meter.setFixedHeight(6)
+        self.meter.setTextVisible(False)
+        self.meter.hide()
+        left.addWidget(self.meter)
         self.feedback = label("Drop files anywhere to begin")
+        self.feedback.setTextFormat(Qt.TextFormat.PlainText)
+        self.feedback.setObjectName("notice")
         self.feedback.setWordWrap(True)
-        self.feedback.setFixedWidth(265)
+        self.feedback.setFixedWidth(280)
         left.addWidget(self.feedback)
         row(
             right,
@@ -164,7 +209,7 @@ class Window(QMainWindow):
         self.prompt.setPlaceholderText(
             "What should the chat do with these documents? Leave blank to copy just the text."
         )
-        self.prompt.setFixedHeight(95)
+        self.prompt.setFixedHeight(84)
         right.addWidget(self.prompt)
         self.delay = QTimer(self)
         self.delay.setSingleShot(True)
@@ -185,6 +230,7 @@ class Window(QMainWindow):
         row(right, self.range, self.search)
         self.preview = QPlainTextEdit()
         self.preview.setReadOnly(True)
+        self.preview.setAccessibleName("Message preview")
         self.preview.setFont(
             QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
         )
@@ -194,7 +240,7 @@ class Window(QMainWindow):
         right.addWidget(self.preview, 1)
         self.stats = label("")
         self.stats.setWordWrap(True)
-        self.stats.setMinimumHeight(58)
+        self.stats.setMinimumHeight(44)
         right.addWidget(self.stats)
         self.copy_button = button("Copy full message", self.copy, True)
         self.parts_button = button("Copy in parts…", self.copy_parts)
@@ -478,6 +524,7 @@ class Window(QMainWindow):
 
     def start_next(self):
         self.worker = None
+        self.meter.hide()
         if not self.queue:
             self.changed()
             return
@@ -485,6 +532,10 @@ class Window(QMainWindow):
         path, mode, private, *selection = self.queue.pop(0)
         w = self.worker = Worker(path, mode, private, *selection[:1])
         w.target = selection[1] if len(selection) > 1 else None
+        self.meter.setRange(0, 0)
+        self.meter.show()
+        self.feedback.setText(f"Opening {path.name[:34]}…")
+        w.count.connect(self.update_count)
         w.progress.connect(self.progress)
         w.ready.connect(self.accept_doc)
         w.failed.connect(self.failure)
@@ -492,9 +543,18 @@ class Window(QMainWindow):
         w.start()
 
     def failure(self, err):
+        self.feedback.setText("Could not read document. Check the file and mode.")
         QMessageBox.warning(self, "Could not parse document", err)
 
+    def update_count(self, current, total):
+        self.meter.setRange(0, total)
+        self.meter.setValue(current)
+
     def progress(self, msg):
+        if self.worker:
+            self.stats.setText(
+                f"Reading {self.worker.args[0].name}  ·  {msg}  ·  {len(self.queue)} queued"
+            )
         self.feedback.setText(
             (
                 "Local vision · "
@@ -529,12 +589,18 @@ class Window(QMainWindow):
         self.docs = dict(enumerate(self.docs.values()))
         self.list.takeItem(i)
         self.changed()
+        self.feedback.setText(
+            f"{len(self.docs)} files remaining"
+            if self.docs
+            else "Drop files anywhere to begin"
+        )
 
     def clear(self):
         if self.worker:
             return self.feedback.setText("Wait for extraction to finish.")
         self.docs.clear()
         self.list.clear()
+        self.feedback.setText("Drop files anywhere to begin")
         self.refresh()
 
     def purge(self):
@@ -545,6 +611,7 @@ class Window(QMainWindow):
 
     def refresh(self, *_):
         self.delay.stop()
+        self.source_title.setText(f"LOCAL DOCUMENTS   /   {len(self.docs)}")
         self.payload = ""
         self.document_text = ""
         for b in (
@@ -619,7 +686,9 @@ class Window(QMainWindow):
         count = sum(len(p.get("diagrams", {})) for p in parts)
         if count:
             info += f"\n{count} approved diagram(s) · Diagram… to edit or remove"
-        self.stats.setText(info)
+        self.stats.setText(
+            info.replace("1 files   ·", "1 file   ·", 1) if len(docs) == 1 else info
+        )
 
     def copy_parts(self):
         from .parts_dialog import PartsDialog

@@ -1,8 +1,32 @@
 const el = id => document.getElementById(id);
-const statusLine = msg => el("status").textContent = msg;
+function statusLine(msg, tone = "") {
+  el("status").className = tone || (/blocked|failed|already|check the chat|interrupted|retry\./i.test(msg) ? "warn" : "");
+  el("status").textContent = msg;
+}
+function stage() {
+  const step = reviewed || el("result").textContent ? 2 : done || el("reply").value ? 1 : 0;
+  if (part?.relay && part.total && (done || part.total === 1)) {
+    el("part").textContent = reviewed
+      ? (reviewed.tool ? "Review tool request" : "Review final answer")
+      : el("result").textContent ? "Check your reply"
+      : el("reply").value ? "Reply received"
+      : done ? "Waiting for your reply" : part.status;
+  }
+  [...el("steps").children].forEach((item,i) => {
+    item.className = i === step ? "current" : i < step ? "passed" : "";
+    item.setAttribute("aria-current",i === step ? "step" : "false");
+  });
+  const size = el("reply").value.length;
+  el("count").textContent = size ? size.toLocaleString()+" characters" : "";
+  el("review").disabled = busy || !el("reply").value.trim();
+  el("review").hidden = Boolean(reviewed);
+  el("reply").setAttribute("aria-invalid",String(!reviewed && !!el("result").textContent));
+  el("result").className = reviewed && !reviewed.repeat ? "" : "warn";
+}
 let port, pending, part, last, busy = false, done = false, shortcut = "";
 chrome.commands.getAll().then(list => {
   shortcut = list.find(c => c.name === "copy-next")?.shortcut || "";
+  el("keys").textContent = (shortcut ? shortcut+" copies the next part in Brave. " : "")+"Ctrl+Enter copies inside the panel. Use Enter in Go to to jump." ;
   draw();
 });
 let sequence = Promise.resolve();
@@ -43,43 +67,56 @@ let reviewed = null;
 let progress = checkpoints.read(null);
 function draw() {
   const saved = part?.total && progress.seen.size;
-  el("recovery").hidden = !saved;
+  el("recovery").hidden = !saved || (part.relay && part.total === 1);
   el("resume").disabled = done;
   el("resume").textContent = saved === part?.total ? "View completion" : "Resume at "+(checkpoints.next(progress)+1);
   const relay = Boolean(part?.relay);
   const waiting = relay && !part.total;
-  el("mode").textContent = relay ? "STUDY RELAY · OPENCODE" : "DOCUMENT QUEUE";
+  el("setup").hidden = !!part || busy;
+  el("link").className = part ? "online" : "";
+  el("link").textContent = part ? "Connected" : busy ? "Connecting" : "Offline";
+  el("outgoing").hidden = !part?.total;
+  el("steps").hidden = !relay || waiting;
+  el("mode").textContent = !part ? "LOCAL BRIDGE" : relay ? "STUDY RELAY · OPENCODE" : "DOCUMENT QUEUE";
   el("relay").hidden = !relay || waiting;
   document.body.classList.toggle("relay",relay);
   for (const id of ["nav","seek","advance","bar"]) el(id).hidden = relay && part.total <= 1;
   if (!relay || waiting) resetReview(true);
+  el("advance").hidden = true;
   for (const id of ["copy","retry","advance","drag","back","jump","go"])
     el(id).disabled = busy || !part || waiting;
   el("connect").disabled = busy;
   if (waiting) {
     el("text").textContent = "";
     el("part").textContent = part.status;
-    el("meta").textContent = "Start or continue your question in WebAgent.";
+    const processing = /Starting|Processing|Running|Submitting/.test(part.status);
+    el("meta").textContent = processing ? "Keep WebAgent open." : "Continue in the Study relay tab.";
+    statusLine(processing ? "Waiting for OpenCode…" : part.status === "Answer received" ? "Answer received. Ask a follow-up in WebAgent." : /Interrupted|failed|withdrawn|Could not/.test(part.status) ? "Check WebAgent for details before retrying." : "Ask a question in WebAgent to begin.", processing ? "working" : part.status === "Answer received" || part.status === "Ready" ? "" : "warn");
     el("copy").textContent = "Waiting for a prompt";
     return;
   }
   if (!part) {
     el("text").textContent = "";
-    el("part").textContent = "Waiting for WebAgent";
+    el("copy").textContent = "Copy next";
+    el("part").textContent = busy ? "Connecting…" : "Waiting for WebAgent";
     el("bar").value = 0;
-    el("meta").textContent = "Enable sharing in Study relay or Copy in parts.";
+    el("meta").textContent = "";
     return;
   }
   const n = part.index + 1;
   el("part").textContent = done ? "Queue complete" : "Part "+n+" of "+part.total;
   if (relay && part.total === 1) el("part").textContent = part.status;
+  if (relay && part.total > 1) el("mode").textContent = "STUDY RELAY · "+part.status;
+  el("drag").disabled = busy || progress.seen.has(part.index);
   el("bar").max = part.total;
   el("bar").value = progress.seen.size;
-  el("meta").textContent = part.text.length.toLocaleString()+" UTF-16 units · "+(done?"Last part":"Ready to transfer");
+  el("meta").textContent = part.text.length.toLocaleString()+" UTF-16 units · "+(done?"Recorded":"Ready to transfer");
   el("copy").textContent = "Copy next"+(shortcut?"  ·  "+shortcut:"");
-  if (relay && part.total === 1) el("copy").textContent = (done ? "Copy again" : "Copy prompt") + (shortcut ? " · "+shortcut : "");
+  if (relay && part.total === 1) el("copy").textContent = "Copy prompt" + (shortcut ? " · "+shortcut : "");
+  if (done && relay && part.total === 1) el("copy").textContent = "Re-copy prompt";
   if (progress.seen.has(part.index) && !done) el("copy").textContent = "Re-copy part "+n;
   if (part.total > 1) el("meta").textContent += " · "+progress.seen.size+" recorded";
+  stage();
   el("jump").max = part.total;
   el("jump").value = n;
   if(el("text").textContent !== part.text){
@@ -88,11 +125,12 @@ function draw() {
   }
   el("retry").disabled = busy || last == null;
   el("back").disabled = busy || (!done && !part.index);
-  for(const id of ["copy","drag","advance"]) el(id).disabled = busy || (done && !(relay && part.total === 1));
+  for(const id of ["copy","advance"]) el(id).disabled = busy || (done && !(relay && part.total === 1));
 }
 async function run(fn) {
   if (busy) return;
   busy = true;
+  el("connect").disabled = true;
   try { await fn(); }
   catch(e) {
     part = last = null;
@@ -118,6 +156,7 @@ async function resume() {
 }
 function connect() {
   return run(async () => {
+    statusLine("Checking desktop connection…","working");
     const first = await request(0);
     if (first.total && !first.key) throw Error("Restart WebAgent to update the bridge.");
     if (part?.id === first.id && part.turn === first.turn) return statusLine("Still connected. Position kept.");
@@ -129,7 +168,7 @@ function connect() {
       await resume();
       const note = last == null ? "" : " Last copied: "+(last+1)+".";
       statusLine("Restored "+progress.seen.size+" of "+part.total+"."+note+" Check the chat before continuing.");
-    } else statusLine(first.relay ? first.status : "Connected. Check the preview before copying.");
+    } else statusLine(first.relay ? "Copy the prompt, then paste and send it in your web chat." : "Copy each part into the same chat, in order.");
   });
 }
 function writeClipboard(text) {
@@ -142,8 +181,8 @@ function writeClipboard(text) {
   finally { field.remove(); }
 }
 function transfer({retry=false, drag=false, deliberate=false} = {}) {
-  if (!part?.total || (retry && last == null) || (done && !retry)) return;
-  if (!busy) statusLine(drag ? "Recording drag…" : "Copying… Wait for confirmation.");
+  if (!part?.total || (retry && last == null) || (done && !retry && !deliberate)) return;
+  if (!busy) statusLine(drag ? "Recording drag…" : "Copying… Wait for confirmation.", "working");
   return run(() => navigator.locks.request("webagent-transfer", async () => {
     const item = await get(retry ? last : part.index);
     syncProgress();
@@ -163,7 +202,10 @@ function transfer({retry=false, drag=false, deliberate=false} = {}) {
     if (!drag) progress.last = item.index;
     progress.seen.add(item.index);
     checkpoints.save(part, progress);
-    statusLine(drag ? "Recorded drag of part "+number+"." : "Copied "+number+" of "+item.total+". Paste and send it now.");
+    statusLine(drag ? "Recorded drag of part "+number+"."
+      : item.relay && item.total === 1
+        ? "Prompt copied. Send it in chat, then paste the reply below."
+        : "Copied "+number+" of "+item.total+". Paste and send it now.");
     await resume();
   }));
 }
@@ -194,14 +236,18 @@ el("restart").onclick = () => {
     statusLine("Progress cleared. Start in a fresh chat.");
   }));
 };
-el("connect").onclick = connect;
+el("connect").onclick = el("reconnect").onclick = connect;
+el("jump").onkeydown = event => {
+  if (event.key === "Enter" && !event.ctrlKey) el("go").click();
+};
 el("copy").onclick = () => {
-  if (done && part.total === 1) return transfer({retry:true, deliberate:true});
+  if (done && part.total === 1) return transfer({deliberate:true});
   return transfer({deliberate:progress.seen.has(part.index)});
 };
 el("retry").onclick = () => transfer({retry:true, deliberate:true});
 el("back").onclick = () => show(part.index - (done?0:1));
 el("go").onclick = () => show(Number(el("jump").value)-1);
+el("drag").onclick = () => statusLine("Hold and drag this button onto your chat input.");
 el("drag").ondragstart = e => {
   if(!part?.total || busy || (done && part.total > 1)) return e.preventDefault();
   if (checkpoints.read(part).seen.has(part.index)) {
@@ -210,6 +256,12 @@ el("drag").ondragstart = e => {
   }
   e.dataTransfer.setData("text/plain",part.text);
   e.dataTransfer.effectAllowed="copy";
+};
+el("drag").ondragend = () => {
+  if (part?.total && !done) {
+    el("advance").hidden = false;
+    statusLine("Check the chat input. Mark the drag only if the text arrived.");
+  }
 };
 el("advance").onclick = () => transfer({drag:true});
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
@@ -245,7 +297,11 @@ setInterval(async () => {
   }
 }, 650);
 
-el("reply").oninput = () => resetReview();
+el("reply").oninput = () => {
+  resetReview();
+  stage();
+  statusLine(el("reply").value.trim() ? "Reply entered. Review before submitting." : "Paste the response from your chat.");
+};
 async function respond(approve) {
   if (busy || !part?.relay || !part.total) return;
   const text = el("reply").value;
@@ -255,6 +311,7 @@ async function respond(approve) {
   el("review").disabled = el("approve").disabled = true;
   try {
     if (approve && reviewed.repeat && !confirm("This reply was already submitted during this session. Submit again?")) return;
+    statusLine(approve ? "Submitting to WebAgent…" : "Checking reply…","working");
     const result = await request(approve
       ? {turn:part.turn, action:"approve", token:reviewed.token, repeat:reviewed.repeat}
       : {turn:part.turn, action:"review", text});
@@ -265,7 +322,8 @@ async function respond(approve) {
       part.status = "Processing reply…";
       statusLine("Waiting for OpenCode…");
     } else {
-      reviewed = {text, token:result.token, repeat:result.duplicate};
+      statusLine(result.tool ? "Check the tool and arguments below before approving." : "Review the answer, then submit it to OpenCode.");
+      reviewed = {text, token:result.token, repeat:result.duplicate, tool:result.tool};
       el("result").textContent = result.tool
         ? result.tool+"\n"+JSON.stringify(result.args,null,2)
         : "Final answer · No tool call";
@@ -275,12 +333,14 @@ async function respond(approve) {
     }
   } catch (e) {
     resetReview();
+    statusLine("Review failed. Check the details below.","warn");
     el("result").textContent = e.message;
   } finally {
     busy = false;
     el("reply").readOnly = false;
     el("review").disabled = el("approve").disabled = false;
     draw();
+    if (reviewed || el("result").textContent) (reviewed ? el("approve") : el("result")).scrollIntoView({block:"nearest"});
   }
 }
 el("review").onclick = () => respond(false);

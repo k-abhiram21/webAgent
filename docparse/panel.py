@@ -6,7 +6,14 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QMimeData, QProcess, QProcessEnvironment, Qt, QTimer
+from PySide6.QtCore import (
+    QElapsedTimer,
+    QMimeData,
+    QProcess,
+    QProcessEnvironment,
+    Qt,
+    QTimer,
+)
 from PySide6.QtGui import QDrag, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -63,15 +70,7 @@ class Panel(QWidget):
         self.attachment = ""
         self.setWindowTitle("WebAgent · Study relay")
         self.resize(540, 720)
-        self.setStyleSheet(
-            STYLE
-            + """
-        QLabel#state {color:#0b7262;font-weight:700;font-size:13px}
-        QLabel#error {color:#a03e22;font-size:13px}
-        QPushButton:disabled {color:#77889e;background:#e9edf5}
-        QPushButton#main:disabled {background:#bac7e1;color:#f9fafc}
-        """
-        )
+        self.setStyleSheet(STYLE)
         self.root = root or configured_root()
         self.proc = QProcess(self)
         self.proc.readyReadStandardOutput.connect(self.events)
@@ -119,19 +118,24 @@ class Panel(QWidget):
         )
         self.share.toggled.connect(self.sharing)
         row(label("Study relay", "brand"), None, self.share, self.new)
+        self.sharing_note = label("Local only · Brave sharing is off")
+        self.presence = QTimer(self)
+        self.presence.timeout.connect(self.browser_state)
+        layout.addWidget(self.sharing_note)
         self.folder = button("", self.choose)
         self.folder.setToolTip(
             "Choose the only folder available to DocParse in this chat"
         )
         self.add_files = button("+ Add files", self.pick_files, "Ctrl+O")
-        row(self.folder, self.add_files)
+        row(self.folder, self.add_files, None)
         self.selection = label("")
         self.remove = button("Clear paths", lambda: self.select_files([]))
-        row(self.selection, None, self.remove)
+        row(self.selection, self.remove, None)
         self.question = QLineEdit()
         self.question.setPlaceholderText("Ask about a document or topic…")
         self.question.returnPressed.connect(self.start)
         self.ask = button("Ask ↵", self.start)
+        self.ask.setObjectName("main")
         row(self.question, self.ask)
         self.attach = QCheckBox("Include current document preview with this question")
         self.attach.setVisible(composer is not None)
@@ -140,8 +144,27 @@ class Panel(QWidget):
         )
         row(self.attach, None, button("Open files in Documents", self.compose))
         self.state = label("", "state")
+        self.state.setTextFormat(Qt.TextFormat.PlainText)
         self.info = label("")
-        row(self.state, None, self.info)
+        self.elapsed = QElapsedTimer()
+        self.activity = QTimer(self)
+        self.activity.timeout.connect(self.tick)
+        row(self.state, self.info, None)
+        columns = QHBoxLayout()
+        columns.setSpacing(14)
+        layout.addLayout(columns, 1)
+
+        def card(name):
+            group = QWidget()
+            group.setObjectName("card")
+            columns.addWidget(group, 1)
+            box = QVBoxLayout(group)
+            box.setContentsMargins(16, 16, 16, 16)
+            box.setSpacing(10)
+            box.addWidget(label(name, "eyebrow"))
+            return box
+
+        layout = card("01    /    OUTGOING MESSAGE")
         self.out = QPlainTextEdit()
         self.out.setReadOnly(True)
         self.out.setPlaceholderText(
@@ -156,7 +179,8 @@ class Panel(QWidget):
         self.copy = button("Copy  Alt+C", self.copy_out, "Alt+C")
         self.parts = button("Copy in parts…", self.copy_parts)
         row(self.drag, None, self.parts, self.copy)
-        self.caption = label("REPLY FROM WEB CHAT")
+        layout = card("02    /    CHAT REPLY")
+        self.caption = label("Paste or drop a reply")
         self.paste = button("Paste  Alt+V", self.import_reply, "Alt+V")
         row(self.caption, None, self.paste)
         self.reply = Reply()
@@ -164,7 +188,8 @@ class Panel(QWidget):
             "Drop the selected reply here or paste it. Nothing is sent until you confirm."
         )
         layout.addWidget(self.reply, 2)
-        self.note = label("", "error")
+        self.note = label("", "minor")
+        self.note.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(self.note)
         self.send = button("Submit  Ctrl+Enter", self.send_reply, "Ctrl+Return")
         self.send.setObjectName("main")
@@ -175,7 +200,7 @@ class Panel(QWidget):
             context=Qt.ShortcutContext.WidgetWithChildrenShortcut,
         )
         self.reply.textChanged.connect(self.check)
-        row(label("Manual transfer only · No clipboard monitoring"), self.send)
+        row(label("Manual approval"), None, self.send)
         self.reset()
 
     def sharing(self, enabled):
@@ -192,6 +217,22 @@ class Panel(QWidget):
         elif self.bridge:
             self.bridge.close()
             self.bridge = None
+
+        if self.bridge:
+            self.presence.start(900)
+        else:
+            self.presence.stop()
+        self.browser_state()
+
+    def browser_state(self):
+        if self.bridge and self.bridge.connected():
+            self.sharing_note.setText("●  Brave connected  ·  Relay sharing is on")
+            return
+        self.sharing_note.setText(
+            "Sharing enabled · Open WebAgent in Brave to connect"
+            if self.bridge
+            else "Local only · Brave sharing is off"
+        )
 
     def reset(self):
         self.share.setChecked(False)
@@ -300,6 +341,14 @@ class Panel(QWidget):
         self.stop()
         self.reset()
 
+    def tick(self):
+        self.info.setText(f"{self.elapsed.elapsed() // 1000}s elapsed")
+
+    def processing(self, message):
+        self.state.setText(message)
+        self.elapsed.start()
+        self.activity.start(1000)
+
     def controls(self, pending):
         for b in (self.reply, self.paste):
             b.setEnabled(pending)
@@ -310,6 +359,7 @@ class Panel(QWidget):
     def idle(self):
         self.req = None
         self.timer.stop()
+        self.activity.stop()
         self.controls(False)
         self.question.setEnabled(True)
         self.ask.setEnabled(True)
@@ -358,7 +408,7 @@ class Panel(QWidget):
         self.controls(False)
         self.info.clear()
         self.note.clear()
-        self.state.setText("Starting OpenCode…")
+        self.processing("Starting OpenCode…")
         if self.bridge:
             self.bridge.publish(None, self.state.text())
         self.answer = ""
@@ -370,7 +420,8 @@ class Panel(QWidget):
         self.proc.setProcessEnvironment(env)
         self.proc.start(exe, command(text, self.session))
         self.proc.closeWriteChannel()
-        self.timer.start(110)
+        if self.proc.state() != QProcess.ProcessState.NotRunning:
+            self.timer.start(110)
 
     def poll(self):
         if self.req:
@@ -399,6 +450,7 @@ class Panel(QWidget):
                 )
                 self.attachment = ""
                 self.attach.setChecked(False)
+            self.activity.stop()
             self.req = r
             text = r["prompt"]
             self.out.setPlainText(text)
@@ -439,7 +491,12 @@ class Panel(QWidget):
         except ValueError as e:
             return self.note.setText(str(e))
         if "tool" in result:
-            self.note.setText("Review local call · " + result["tool"])
+            self.note.setText(
+                "Review local call · "
+                + result["tool"]
+                + "\n"
+                + json.dumps(result["args"], ensure_ascii=False)[:200]
+            )
             self.send.setText("Run tool  Ctrl+Enter")
         else:
             self.note.setText("Submit as final answer")
@@ -449,6 +506,9 @@ class Panel(QWidget):
         if not self.req or (approved is None and not self.send.isEnabled()):
             return
         try:
+            parsed = parse_reply(
+                self.req, approved if approved is not None else self.reply.toPlainText()
+            )
             submit(
                 self.directory,
                 self.req,
@@ -458,14 +518,19 @@ class Panel(QWidget):
             if self.bridge:
                 self.bridge.publish(self.req, "Submission failed. Check WebAgent.")
             return self.note.setText(str(e))
+        message = (
+            "Running " + parsed["tool"] + "…"
+            if "tool" in parsed
+            else "Submitting final answer…"
+        )
         if self.bridge:
-            self.bridge.publish(None, "Processing reply…")
+            self.bridge.publish(None, message)
         self.req = None
         self.reply.clear()
         self.out.clear()
         self.info.clear()
         self.controls(False)
-        self.state.setText("Processing reply…")
+        self.processing(message)
 
     def events(self):
         while self.proc.canReadLine():

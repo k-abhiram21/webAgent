@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "WebAgent · Documents and Study Relay",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqfwag5SoVvIV44YmM/dPrqnHbDS5aMRs9ZygOTl8W2k98Kaxtf6CvXEYwKdiBIIMy0zLIwmgMhX0k/msRwDxSFa4pdsJSJTcwoRAPPQaS5Wf61bGxybTDXzc2L6x6cNnBt1UbpKj6zhVR7qeE+VKdINUfZD61G97xRbSV1Vm5ULgXodlffu3pQMa8BEE+7mSeyZtRJzdZW5QeMnmry/6oaBhFitWdcWLm8JmToxez+A4XqOiZk9jaJ2LEnEo4JxKd/4kbOUZ/pH5xt+YkKQkRwXuUvVrwhrfDJS/itiynf+ThFYTzHEi5w0tpTVrCPYOsDPUMqKWFmEJzyJGZ/jrNQIDAQAB",
   "permissions": ["nativeMessaging","sidePanel","clipboardWrite"],
   "action": {"default_title": "Open WebAgent"},

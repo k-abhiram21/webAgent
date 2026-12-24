@@ -261,3 +261,23 @@ def test_compose_without_opencode(tmp_path, monkeypatch):
     w.clear()
     assert not w.copy_button.isEnabled()
     w.close()
+
+
+def test_progress_counts_selected_pages(tmp_path):
+    import pymupdf
+    from docparse.core import extract
+
+    path = tmp_path / "selected.pdf"
+    with pymupdf.open() as doc:
+        for i in range(4):
+            doc.new_page().insert_text((40, 40), str(i))
+        doc.save(path)
+    counts = []
+    extract(
+        path,
+        "2,4",
+        mode="text",
+        private=True,
+        on_count=lambda n, total: counts.append((n, total)),
+    )
+    assert counts == [(1, 2), (2, 2)]

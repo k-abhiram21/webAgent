@@ -1,27 +1,52 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>WebAgent</title>
-<link rel="stylesheet" href="panel.css"><script defer src="progress.js"></script><script defer src="panel.js"></script></head>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WebAgent</title>
+<link rel="stylesheet" href="panel.css">
+<script defer src="progress.js"></script><script defer src="panel.js"></script>
+</head>
 <body>
-<header><strong>WebAgent</strong><button id="connect">Connect</button></header>
+<header>
+  <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#4944cf"/><path d="m6 10 5 13 5-12 5 12 5-13" fill="none" stroke="white" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><circle cx="26" cy="9" r="2.8" fill="#63e2bf"/></svg>
+  <strong>WebAgent</strong><span id="link" role="status">Connecting</span>
+  <button id="connect" aria-label="Connect" title="Reconnect to WebAgent"><svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M20 4v6h-6M4 20v-6h6M20 10a8 8 0 0 0-15-2M4 14a8 8 0 0 0 15 2"/></svg></button>
+</header>
 <main>
-<small id="mode">DOCUMENT QUEUE</small>
-<h1 id="part">Waiting for WebAgent</h1>
-<progress id="bar" value="0" max="1"></progress>
-<div id="meta">Share a message from Copy in parts.</div>
-<button id="copy" disabled>Copy next</button>
-<div class="row" id="nav"><button id="back" disabled>Previous</button><button id="retry" disabled>Re-copy last</button></div>
-<div id="status" role="status">Keep the desktop queue open.</div>
-<div class="row" id="recovery" hidden><button id="resume">Resume</button><button id="restart">Start over</button></div>
-<div class="row" id="seek"><label>Go to <input type="number" id="jump" min="1" value="1" disabled></label><button id="go" disabled>Show part</button></div>
-<div class="row"><small>PREVIEW</small><button draggable="true" id="drag" disabled>Drag to chat ↗</button></div>
-<pre id="text"></pre>
-<button id="advance" disabled>Mark dragged &amp; advance →</button>
-<section id="relay" hidden>
-<label for="reply"><small>REPLY FROM WEB CHAT</small></label>
-<textarea id="reply" maxlength="60000" placeholder="Paste or drop the reply here for review."></textarea>
-<button id="review">Review reply</button>
-<div id="result" role="status"></div>
-<button id="approve" hidden></button>
-</section>
-<footer>Paste and send each part yourself. Progress tracks copies and marked drags, not delivery. Clipboard history may retain copies.</footer>
-</main></body></html>
+  <section id="overview">
+    <small id="mode">LOCAL BRIDGE</small>
+    <h1 id="part">Connecting…</h1>
+    <progress id="bar" value="0" max="1" aria-label="Recorded parts" hidden></progress>
+    <div id="meta"></div>
+    <div id="steps" hidden><span>Transfer</span><span>Reply</span><span>Review</span></div>
+  </section>
+  <div id="status" role="status">Checking desktop connection…</div>
+  <section class="card" id="setup" hidden>
+    <h2>Choose a workflow</h2>
+    <p><b>Documents</b><br>Open Copy in parts in WebAgent, then select Share with Brave.</p>
+    <p><b>Study relay</b><br>Enable Share relay with Brave and ask your question in the desktop app.</p>
+    <button class="primary" id="reconnect">Connect to WebAgent</button>
+  </section>
+  <section id="outgoing" class="card" hidden>
+    <div class="row"><h2>Outgoing text</h2><button draggable="true" id="drag">Drag to chat ↗</button></div>
+    <pre id="text" tabindex="0" aria-label="Outgoing preview"></pre>
+    <button class="primary" id="copy" disabled>Copy next</button>
+    <button id="advance" hidden>Mark dragged &amp; advance →</button>
+    <div class="row" id="nav"><button id="back" disabled>← Previous</button><button id="retry" disabled>Re-copy last</button></div>
+    <div class="row" id="seek"><label>Go to <input type="number" id="jump" min="1" value="1" disabled></label><button id="go" disabled>Show part</button></div>
+    <div class="row" id="recovery" hidden><button id="resume">Resume</button><button id="restart">Start over</button></div>
+  </section>
+  <section id="relay" class="card" hidden>
+    <div class="row"><h2><label for="reply">Chat reply</label></h2><span id="count"></span></div>
+    <textarea id="reply" maxlength="60000" placeholder="Paste or drop the reply here…"></textarea>
+    <button id="review">Review reply</button>
+    <div id="result" role="status"></div>
+    <button id="approve" hidden></button>
+  </section>
+  <details><summary>Shortcuts &amp; privacy</summary>
+    <p id="keys"></p>
+    <p>You send each message in chat. Progress tracks copies and marked drags. Clipboard history may retain copies.</p>
+  </details>
+</main>
+</body></html>

@@ -11,6 +11,7 @@ import socket
 import struct
 import sys
 import threading
+import time
 
 ORIGIN = "chrome-extension://aijonhbooacjcjbbeomkldngdljkajfh/"
 NAME = "org.webagent.queue"
@@ -49,6 +50,7 @@ class Queue:
         self.path = Path(endpoint())
         self.lock = self.path.with_suffix(".lock").open("a")
         self.sock = socket.socket(socket.AF_UNIX)
+        self.last_seen = None
         self.stop = threading.Event()
         try:
             fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -73,11 +75,17 @@ class Queue:
                     data = client.makefile("rb").readline(MAX_FRAME + 1)
                     if len(data) > MAX_FRAME or self.stop.is_set():
                         continue
-                    response = self.handle(json.loads(data))
+                    request = json.loads(data)
+                    response = self.handle(request)
+                    if request == {"ping": True}:
+                        self.last_seen = time.monotonic()
                     if response is not None:
                         client.sendall(encode(response))
             except (ValueError, OSError, RecursionError):
                 continue
+
+    def connected(self):
+        return self.last_seen is not None and time.monotonic() - self.last_seen < 3
 
     def handle(self, req):
         if req == {"ping": True}:

@@ -176,3 +176,17 @@ def test_repeated_tool_requires_explicit_confirmation(runtime):
         assert "error" in approve(item, repeat=True)
     finally:
         q.close()
+
+
+def test_indicator_tracks_recent_browser_ping(runtime, monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(bridge.time, "monotonic", lambda: now[0])
+    queue = bridge.Queue(["part"])
+    try:
+        assert not queue.connected()
+        bridge.fetch(b'{"ping":true}')
+        assert queue.connected()
+        now[0] += 4
+        assert not queue.connected()
+    finally:
+        queue.close()

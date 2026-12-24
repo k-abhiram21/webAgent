@@ -249,7 +249,7 @@ def office(path, ext):
         yield "Document", t
 
 
-def extract(path, spec="", mode="auto", private=False, progress=None):
+def extract(path, spec="", mode="auto", private=False, progress=None, *, on_count=None):
     path = Path(path).expanduser().resolve()
     ext = path.suffix[1:].lower()
     if ext not in FORMATS:
@@ -330,6 +330,8 @@ def extract(path, spec="", mode="auto", private=False, progress=None):
                         (key + str(i), json.dumps(item)),
                     )
         items.append(item)
+        if on_count:
+            on_count(len(items), len(ids))
 
     try:
         if ext == "pdf":
@@ -338,7 +340,8 @@ def extract(path, spec="", mode="auto", private=False, progress=None):
             with pymupdf.open(path) as doc:
                 if doc.needs_pass:
                     raise ValueError("PDF is password protected")
-                for i in pages(spec, len(doc)):
+                ids = pages(spec, len(doc))
+                for i in ids:
                     add(
                         i,
                         f"Page {i}",
@@ -350,7 +353,8 @@ def extract(path, spec="", mode="auto", private=False, progress=None):
                     )
         elif ext in IMAGES:
             with Image.open(path) as im:
-                for i in pages(spec, getattr(im, "n_frames", 1)):
+                ids = pages(spec, getattr(im, "n_frames", 1))
+                for i in ids:
                     im.seek(i - 1)
                     add(
                         i,
@@ -359,7 +363,8 @@ def extract(path, spec="", mode="auto", private=False, progress=None):
                     )
         else:
             raw = list(office(path, ext))
-            for i in pages(spec, len(raw)):
+            ids = pages(spec, len(raw))
+            for i in ids:
                 add(i, raw[i - 1][0], lambda: (raw[i - 1][1], "text"))
     finally:
         stack.close()

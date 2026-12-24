@@ -1,5 +1,6 @@
 """A manual copy queue. The original preview stays frozen while this is open."""
 
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -57,9 +58,6 @@ class PartsDialog(QDialog):
         self.reset = QPushButton("Start over")
         row(self.profile, QLabel("Max characters"), self.size, None, self.reset)
         self.bar = QProgressBar()
-        self.bar.setStyleSheet(
-            "QProgressBar {border:0;background:#dce4f3;border-radius:3px}QProgressBar::chunk {background:#244fc1;border-radius:3px}"
-        )
         self.bar.setTextVisible(False)
         self.bar.setFixedHeight(6)
         layout.addWidget(self.bar)
@@ -71,6 +69,7 @@ class PartsDialog(QDialog):
         layout.addWidget(self.view, 1)
         self.status = QLabel()
         self.status.setWordWrap(True)
+        self.status.setObjectName("notice")
         layout.addWidget(self.status)
         self.jump = QSpinBox()
         self.jump.setKeyboardTracking(False)
@@ -94,7 +93,10 @@ class PartsDialog(QDialog):
         self.share.setCheckable(True)
         self.share.toggled.connect(self.sharing)
         self.finished.connect(lambda: self.share.setChecked(False))
-        row(self.share, QLabel("Keep this window open while sharing."))
+        self.connection = QLabel("Keep this window open while sharing.")
+        self.presence = QTimer(self)
+        self.presence.timeout.connect(self.browser_state)
+        row(self.share, self.connection)
         self.rebuild()
 
     def sharing(self, enabled):
@@ -120,6 +122,22 @@ class PartsDialog(QDialog):
             if enabled
             else "Sharing stopped."
         )
+
+        if enabled:
+            self.presence.start(900)
+        else:
+            self.presence.stop()
+        self.browser_state()
+
+    def browser_state(self):
+        if self.bridge:
+            self.connection.setText(
+                "●  Brave connected"
+                if self.bridge.connected()
+                else "Sharing on · Waiting for Brave"
+            )
+        else:
+            self.connection.setText("Keep this window open while sharing.")
 
     def preset(self, index):
         if index == 0:
