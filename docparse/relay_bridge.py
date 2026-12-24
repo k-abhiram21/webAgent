@@ -10,7 +10,8 @@ from .exchange import parse_reply
 
 
 class RelayQueue(Queue):
-    def __init__(self):
+    def __init__(self, *, interactive=False):
+        self.interactive = interactive
         self.coding = False
         self.receipt = ("", False)
         self.previous = set()
@@ -49,6 +50,7 @@ class RelayQueue(Queue):
                 "id": self.id,
                 "relay": True,
                 "coding": self.coding,
+                "interactive": self.interactive,
                 "turn": self.turn,
                 "status": self.status,
             }

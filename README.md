@@ -174,6 +174,17 @@ The extension requests side panel, Native Messaging, clipboard write, activeTab 
 
 The host serves individual parts from memory over a private runtime socket. Processes running under your Linux account can access the socket during sharing. Close the dialog or click **Stop sharing** to revoke access. The open panel checks for revocation every two seconds. Existing clipboard copies and clipboard history remain. To uninstall, remove the extension and its `org.webagent.queue.json` registration under `~/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts/`.
 
+## Native OpenCode terminal with Brave
+
+Run `uv sync` after updating, then reload WebAgent 0.7.0 at `brave://extensions`. Keep the existing Brave native host registration. Stop sharing any other queue first.
+
+1. Run `.venv/bin/webagent-code /path/to/trusted/project` from this checkout. The optional `-p "task"` submits the initial prompt. Without it, type directly in the OpenCode terminal.
+2. Check that **Webagent-Code · Manual Relay** is selected. Keep this agent and model active. Connect the Brave side panel. Use one project, one active session and one web chat per launch. The desktop app can stay closed.
+3. Transfer the prompt, paste the model response into the sidebar and review all arguments. **Send to OpenCode** forwards validated calls. Reads and searches can run immediately. For changes and shell commands, inspect each native permission prompt and choose **Allow once** or **Reject**. Avoid **Always allow** if you want to review each file. A batch can partially succeed.
+4. Check the terminal and the outgoing results before sharing them. Return results to the same web chat until it gives a plain answer. Submit the answer and continue in the terminal. Exit OpenCode to close the queue. After interruption, check the working tree before retrying.
+
+Tested with OpenCode 2.6.6. This launcher uses a private server and temporary configuration without changing global defaults. Normal OpenCode history can persist. Existing project configuration and plugins may still load. Approved shell commands run as your user. Use trusted projects only. Like desktop sharing, the queue is accessible to other processes running as your user.
+
 ## Coding mode in the desktop and Brave relay
 
 1. Open **Relay** and select **Coding mode** before asking a question. Choose a trusted project folder. Use **New chat** to unlock the folder and mode after starting a session. Changing mode or folder clears the current draft and sharing.

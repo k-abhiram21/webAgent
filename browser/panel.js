@@ -98,6 +98,12 @@ function draw() {
   if (waiting) {
     el("text").textContent = "";
     el("part").textContent = part.status;
+    if (part.interactive) {
+      el("meta").textContent = "OpenCode terminal";
+      statusLine(part.status === "Answer received" ? "Turn complete. Ask a follow-up in OpenCode." :
+        part.status === "Ready" ? "Type your task in OpenCode." : "Check the terminal for permissions, progress and results.");
+      return;
+    }
     if (part.status === "Answer received") {
       el("meta").textContent = "Turn complete";
       statusLine("Nothing left to send. Start a follow-up in WebAgent whenever you’re ready.");
@@ -361,7 +367,7 @@ async function respond(approve) {
       el("result").textContent = result.tool
         ? result.tool+"\n"+JSON.stringify(result.args,null,2)
         : "Final answer · Submit to finish this turn.";
-      el("approve").textContent = ["batch","write","edit","shell"].includes(result.tool) ? "Review on desktop" : result.tool ? "Approve and run tool" : "Submit final answer";
+      el("approve").textContent = part.interactive && result.tool ? "Send to OpenCode" : ["batch","write","edit","shell"].includes(result.tool) ? "Review on desktop" : result.tool ? "Approve and run tool" : "Submit final answer";
       if(result.tool==="batch") {
         const summary=result.args.map(({tool,args},i)=>(i+1)+". "+tool+" · "+(args.path||args.pattern||"")).join("\n");
         el("result").textContent=result.args.length+" parallel calls\n"+summary+"\n\n"+JSON.stringify(result.args,null,2);

@@ -4,6 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = ["pymupdf>=1.25","pymupdf4llm>=2.3","Pillow","python-docx>=1.1","python-pptx","openpyxl","PySide6-Essentials","mcp>=1.12,<2"]
 [project.scripts]
+webagent-code = "docparse.terminal:main"
 webagent = "docparse.__main__:main"
 docparse = "docparse.__main__:main"
 webagent-relay = "docparse.panel:main"

@@ -97,7 +97,7 @@ def submit(folder, request, text):
         tmp.unlink()
 
 
-def setup(folder, root, coding=False):
+def setup(folder, root, coding=False, *, interactive=False):
     provider = Path(__file__).with_name("relay") / "provider.mjs"
     server = {
         "type": "local",
@@ -135,6 +135,13 @@ def setup(folder, root, coding=False):
                 ],
             }
         }
+        if interactive:
+            config.update(default_agent="webagent-code", model="webagent/relay")
+            agent = config["agents"]["webagent-code"]
+            agent["model"] = config["model"]
+            for rule in agent["permissions"]:
+                if rule["action"] in {"write", "edit", "shell"}:
+                    rule["effect"] = "ask"
     (folder / "opencode.json").write_text(json.dumps(config))
 
 
