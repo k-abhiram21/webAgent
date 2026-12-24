@@ -1,0 +1,80 @@
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from .core import clear_cache, extract, render, select
+
+
+def copy_text(text):
+    if shutil.which("wl-copy"):
+        subprocess.run(["wl-copy"], input=text.encode(), check=True)
+    elif shutil.which("xclip"):
+        subprocess.run(
+            ["xclip", "-selection", "clipboard"], input=text.encode(), check=True
+        )
+    else:
+        raise ValueError("Install wl-clipboard or xclip")
+
+
+def main():
+    # MuPDF captures its output destination on first import. stdout is reserved
+    # for JSON-RPC in MCP mode, and for the requested document in CLI mode.
+    os.environ["PYMUPDF_MESSAGE"] = "fd:2"
+    p = argparse.ArgumentParser(
+        description="Extract local documents. Without files, open the desktop app."
+    )
+    p.add_argument("files", nargs="*", type=Path)
+    p.add_argument("--pages", default="", help="1-based ranges like 2,5-7")
+    p.add_argument("--search", default="", help="Only matching sections")
+    p.add_argument(
+        "--mode", choices=["auto", "layout", "advanced", "text", "ocr"], default="auto"
+    )
+    p.add_argument(
+        "--format", choices=["markdown", "text", "compact", "json"], default="markdown"
+    )
+    p.add_argument("--output", "-o", type=Path)
+    for flag in ["copy", "private", "clear-cache", "gui", "merge", "mcp"]:
+        p.add_argument("--" + flag, action="store_true")
+    p.add_argument(
+        "--root", action="append", type=Path, help="Allowed MCP directory (repeatable)"
+    )
+    a = p.parse_args()
+    if a.clear_cache:
+        return clear_cache()
+    if a.mcp:
+        from .server import serve
+
+        return serve(a.root or [Path.cwd()])
+    if a.gui or not a.files:
+        from .gui import launch
+
+        return launch(a.files, a.private)
+    try:
+        docs = [
+            select(extract(path, a.pages, a.mode, a.private), query=a.search)
+            for path in a.files
+        ]
+        if not any(d["parts"] for d in docs):
+            p.error("No matching sections")
+        text = render(docs, a.format)
+        if a.output:
+            with a.output.open("x", encoding="utf8") as f:
+                f.write(text)
+        if a.copy:
+            if len(text) > 10000:
+                print(
+                    "Long paste: ChatGPT may convert this to an attachment.",
+                    file=sys.stderr,
+                )
+            copy_text(text)
+        if not (a.copy or a.output):
+            print(text)
+    except Exception as e:
+        p.error(str(e))
+
+
+if __name__ == "__main__":
+    main()
