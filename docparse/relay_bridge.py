@@ -1,15 +1,17 @@
 """Share a single relay session. Only the GUI thread submits approved replies."""
 
+import json
 import secrets
 import threading
 
-from .bridge import Queue
+from .bridge import Queue, fingerprint
 from .chunks import split_message
 from .exchange import parse_reply
 
 
 class RelayQueue(Queue):
     def __init__(self):
+        self.previous = set()
         self.guard = threading.Lock()
         self.publish(None, "Ask a question in WebAgent")
         super().__init__([])
@@ -21,13 +23,16 @@ class RelayQueue(Queue):
             self.request = request
             self.status = status
             self.parts = parts
+            if request:
+                self.key = fingerprint(parts, "relay:" + request["id"])
             self.review = self.approved = None
 
     def take(self, request_id):
         with self.guard:
             if self.request and self.request["id"] == request_id and self.approved:
                 text = self.approved
-                self.approved = None
+                self.previous.add(self.review[2])
+                self.review = self.approved = None
                 self.request = None
                 return text
 
@@ -55,9 +60,12 @@ class RelayQueue(Queue):
                 except (ValueError, RecursionError) as exc:
                     return {"error": str(exc)}
                 token = secrets.token_hex(16)
-                self.review = (token, text)
+                data.pop("id")
+                signature = fingerprint([json.dumps(data, sort_keys=True)], "reply")
+                self.review = (token, text, signature)
                 return {
                     "token": token,
+                    "duplicate": signature in self.previous,
                     "tool": data.get("tool"),
                     "args": data.get("args"),
                 }
@@ -66,7 +74,8 @@ class RelayQueue(Queue):
                 and self.review
                 and req.get("token") == self.review[0]
             ):
+                if self.review[2] in self.previous and req.get("repeat") is not True:
+                    return {"error": "Confirm the repeated reply before submitting."}
                 self.approved = self.review[1]
-                self.review = None
                 return {"accepted": True}
             return {"error": "Review the current reply again."}

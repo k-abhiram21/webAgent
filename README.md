@@ -161,7 +161,7 @@ The splitter prefers page, paragraph, line and word boundaries. It keeps source 
 1. Run `python3 docparse/bridge.py --install` from the checkout. Repeat after moving the repository. This registers a local Native Messaging host for the WebAgent extension ID in the current user's Brave Stable configuration.
 2. Open `brave://extensions`, enable Developer mode, and choose **Load unpacked**. Select the repository's **browser** directory. Pin WebAgent. Reload the extension after updating its files.
 3. In WebAgent select **Copy in parts…**, choose a size and click **Share with Brave**. Keep the dialog open. Sharing freezes that split and makes the queue available to the extension. One queue can be shared at a time.
-4. Click the WebAgent extension icon. Click **Connect** if you opened the panel before sharing. The panel starts at part 1 independently of the desktop cursor. Use **Go to** after reopening the panel.
+4. Click the WebAgent extension icon. Click **Connect** if you opened the panel before sharing. The browser tracks progress independently of the desktop cursor. Reopening restores the first unrecorded part.
 5. With the chat input focused, press **Ctrl+Shift+Y** once. Check the copied number, then paste and send. Wait until the chat is ready before repeating. Change the binding at `brave://extensions/shortcuts` if needed. **Copy next** and panel-local Ctrl+Enter are alternatives. **Re-copy last** keeps the next position. To avoid writing the clipboard, drag the preview using **Drag to chat** and advance manually after a successful drop.
 
 The extension requests side panel, Native Messaging and clipboard write permissions. It has no website access, reads no replies and does not send messages. The host serves individual parts from memory over a private runtime socket. Processes running under your Linux account can access the socket during sharing. Close the dialog or click **Stop sharing** to revoke access. The open panel checks for revocation every two seconds. Existing clipboard copies and clipboard history remain. To uninstall, remove the extension and its `org.webagent.queue.json` registration under `~/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts/`.
@@ -176,3 +176,12 @@ Reload WebAgent at `brave://extensions` after updating the checkout, then restar
 4. OpenCode runs approved calls through the six DocParse tools. The next outgoing prompt appears automatically. Send it to the same web conversation. Start follow-up questions from the desktop.
 
 Sharing covers this relay session, including future questions, until you uncheck sharing, start a new chat, or close WebAgent. One reviewed reply can be pending per turn. Other processes under your Linux account can access this local socket during sharing, including submitting replies. Use it only in a trusted session. The extension has no page access and never reads your clipboard or sends a chat message.
+
+## Recovery and duplicate checks (Brave 0.3)
+
+After an interruption, reopen the extension. If WebAgent also closed, recreate the exact message with the same split and share again, then click **Connect**. A change to any text or boundary gives the queue a new fingerprint. Check the last part in the chat before continuing. The browser records successful clipboard writes and manually marked drags. It cannot verify whether a paste was sent or received.
+
+- **Resume** finds the first missing part even after an out-of-order copy. **Re-copy last** retries the last normal copy without moving progress. For another recorded part use **Go to** and deliberately click **Re-copy part**. The keyboard shortcut blocks recorded parts.
+- **Start over** clears the current checkpoint after confirmation. Use this when sending the same message in a fresh conversation.
+- The extension keeps metadata for up to 12 queues in local extension storage. It saves fingerprints, counts, recorded indices, the last copied index and an update time. No document text, chat replies or approvals are saved there.
+- Study Relay progress is specific to a pending OpenCode request. Reopening the sidebar can resume its outgoing parts. A desktop restart ends the live request. Identical replies or tool calls within a shared session require another confirmation. A replayed approval token cannot run a tool twice.

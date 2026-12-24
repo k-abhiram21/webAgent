@@ -2,6 +2,7 @@
 """Linux local queue and Brave Native Messaging host. No document files on disk."""
 
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -30,9 +31,20 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False).encode()
 
 
+def fingerprint(parts, scope="document"):
+    """Include every boundary, so changing a later part invalidates early progress."""
+    digest = hashlib.sha256()
+    for part in (scope, *parts):
+        raw = part.encode()
+        digest.update(len(raw).to_bytes(8, "big"))
+        digest.update(raw)
+    return digest.hexdigest()
+
+
 class Queue:
     def __init__(self, parts):
         self.parts = tuple(parts)
+        self.key = fingerprint(self.parts)
         self.id = secrets.token_hex(12)
         self.path = Path(endpoint())
         self.lock = self.path.with_suffix(".lock").open("a")
@@ -72,7 +84,13 @@ class Queue:
             return dict(id=self.id)
         i = req.get("index") if isinstance(req, dict) else None
         if type(i) is int and 0 <= i < len(self.parts):
-            return dict(id=self.id, total=len(self.parts), index=i, text=self.parts[i])
+            return dict(
+                id=self.id,
+                key=self.key,
+                total=len(self.parts),
+                index=i,
+                text=self.parts[i],
+            )
 
     def close(self):
         if self.stop.is_set():

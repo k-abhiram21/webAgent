@@ -127,3 +127,52 @@ def test_relay_turn_and_approval(runtime):
         assert queue.take("r2") == text
     finally:
         queue.close()
+
+
+def test_checkpoint_keys_include_boundaries_and_scope():
+    f = bridge.fingerprint
+    assert f(["a", "bc"]) == f(("a", "bc"))
+    assert (
+        len(
+            {f(["a", "bc"]), f(["ab", "c"]), f(["a", "bd"]), f(["a", "bc"], "relay:r1")}
+        )
+        == 4
+    )
+
+
+def test_repeated_tool_requires_explicit_confirmation(runtime):
+    from docparse.relay_bridge import RelayQueue
+
+    q = RelayQueue()
+    try:
+        req = dict(
+            id="first", prompt="Read the notes", tools=["docparse_read_document"]
+        )
+        q.publish(req, "Open")
+        key = q.key
+        block = '<opencode:tool name="docparse_read_document">%s</opencode:tool>'
+
+        def review(args):
+            return q.handle(dict(turn=q.turn, action="review", text=block % args))
+
+        def approve(item, **flags):
+            return q.handle(
+                dict(turn=q.turn, action="approve", token=item["token"], **flags)
+            )
+
+        item = review('{"pages":"1","path":"demo.txt"}')
+        assert not item["duplicate"]
+        assert approve(item)["accepted"]
+        assert q.take("first")
+        q.publish(dict(req, id="second"), "Continue")
+        assert q.key != key
+        assert not review('{"path":"demo.txt","pages":"2"}')["duplicate"]
+        item = review('{ "path": "demo.txt", "pages": "1" }')
+        assert item["duplicate"]
+        assert "error" in approve(item)
+        assert q.take("second") is None
+        assert approve(item, repeat=True)["accepted"]
+        assert q.take("second")
+        assert "error" in approve(item, repeat=True)
+    finally:
+        q.close()
