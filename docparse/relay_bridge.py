@@ -1,4 +1,4 @@
-"""Share a single relay session. Only the GUI thread submits approved replies."""
+"""Share a single relay session. Only the active launcher submits approved replies."""
 
 import json
 import secrets
@@ -44,6 +44,7 @@ class RelayQueue(Queue):
             return
         with self.guard:
             message, failed = self.receipt
+            current = self.request or {}
             meta = {
                 "receipt": message,
                 "failed": failed,
@@ -51,6 +52,9 @@ class RelayQueue(Queue):
                 "relay": True,
                 "coding": self.coding,
                 "interactive": self.interactive,
+                "summary": bool(current.get("summary")),
+                "session": current.get("session"),
+                "budget": current.get("budget"),
                 "turn": self.turn,
                 "status": self.status,
             }

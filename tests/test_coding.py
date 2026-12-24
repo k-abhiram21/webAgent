@@ -40,6 +40,8 @@ def test_guards(tmp_path):
 
 @pytest.mark.skipif(os.getenv("WEBAGENT_E2E") != "1", reason="OpenCode standalone")
 def test_native(tmp_path, monkeypatch):
+    for scope in ("DATA", "STATE", "CACHE", "CONFIG"):
+        monkeypatch.setenv(f"XDG_{scope}_HOME", str(tmp_path / (".xdg-" + scope)))
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtCore import QTimer
 

@@ -7,7 +7,7 @@ function stage() {
   const step = reviewed || el("result").textContent ? 2 : done || el("reply").value ? 1 : 0;
   if (part?.relay && part.total && (done || part.total === 1)) {
     el("part").textContent = reviewed
-      ? (reviewed.tool ? "Review tool request" : "Review final answer")
+      ? (reviewed.tool ? "Review tool request" : part.summary ? "Review checkpoint" : "Review final answer")
       : el("result").textContent ? "Check your reply"
       : el("reply").value ? "Reply received"
       : done ? "Waiting for your reply" : part.status;
@@ -133,6 +133,8 @@ function draw() {
   el("bar").max = part.total;
   el("bar").value = progress.seen.size;
   el("meta").textContent = part.text.length.toLocaleString()+" UTF-16 units · "+(done?"Recorded":"Ready to transfer");
+  if (part.session) el("meta").textContent += " · "+part.session.slice(-6);
+  if (part.budget) el("meta").textContent += " · "+part.budget.toLocaleString()+" token budget";
   el("copy").textContent = "Copy next"+(shortcut?"  ·  "+shortcut:"");
   if (relay && part.total === 1) el("copy").textContent = "Copy prompt" + (shortcut ? " · "+shortcut : "");
   if (done && relay && part.total === 1) el("copy").textContent = "Re-copy prompt";
@@ -190,6 +192,8 @@ function connect() {
       await resume();
       const note = last == null ? "" : " Last transfer: "+(last+1)+".";
       statusLine("Restored "+progress.seen.size+" of "+part.total+"."+note+" Check the chat before continuing.");
+    } else if (first.summary) {
+      statusLine("Send the summary request where indicated. Return only the Markdown checkpoint. Tools are disabled.");
     } else if (first.relay && first.receipt) {
       statusLine("Send the tool result to the same chat, then paste its next reply here.");
     } else statusLine(first.relay ? "Insert or copy the prompt, then send it in your web chat." : "Copy each part into the same chat, in order.");
@@ -366,8 +370,8 @@ async function respond(approve) {
       reviewed = {text, token:result.token, repeat:result.duplicate, tool:result.tool};
       el("result").textContent = result.tool
         ? result.tool+"\n"+JSON.stringify(result.args,null,2)
-        : "Final answer · Submit to finish this turn.";
-      el("approve").textContent = part.interactive && result.tool ? "Send to OpenCode" : ["batch","write","edit","shell"].includes(result.tool) ? "Review on desktop" : result.tool ? "Approve and run tool" : "Submit final answer";
+        : part.summary ? "Check the summary before continuing in a fresh chat." : "Final answer · Submit to finish this turn.";
+      el("approve").textContent = part.summary ? "Submit checkpoint" : part.interactive && result.tool ? "Send to OpenCode" : ["batch","write","edit","shell"].includes(result.tool) ? "Review on desktop" : result.tool ? "Approve and run tool" : "Submit final answer";
       if(result.tool==="batch") {
         const summary=result.args.map(({tool,args},i)=>(i+1)+". "+tool+" · "+(args.path||args.pattern||"")).join("\n");
         el("result").textContent=result.args.length+" parallel calls\n"+summary+"\n\n"+JSON.stringify(result.args,null,2);

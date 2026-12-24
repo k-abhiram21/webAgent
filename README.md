@@ -176,14 +176,34 @@ The host serves individual parts from memory over a private runtime socket. Proc
 
 ## Native OpenCode terminal with Brave
 
-Run `uv sync` after updating, then reload WebAgent 0.7.0 at `brave://extensions`. Keep the existing Brave native host registration. Stop sharing any other queue first.
+Run `uv sync` after updating, then reload WebAgent 0.8.0 at `brave://extensions`. Keep the existing Brave native host registration. Stop sharing any other queue first.
 
 1. Run `.venv/bin/webagent-code /path/to/trusted/project` from this checkout. The optional `-p "task"` submits the initial prompt. Without it, type directly in the OpenCode terminal.
-2. Check that **Webagent-Code · Manual Relay** is selected. Keep this agent and model active. Connect the Brave side panel. Use one project, one active session and one web chat per launch. The desktop app can stay closed.
+2. Check that **Webagent-Code · Manual Relay** is selected. Keep this agent and model active. Connect the Brave side panel. Use one project, one active session and one web chat at a time. The desktop app can stay closed.
 3. Transfer the prompt, paste the model response into the sidebar and review all arguments. **Send to OpenCode** forwards validated calls. Reads and searches can run immediately. For changes and shell commands, inspect each native permission prompt and choose **Allow once** or **Reject**. Avoid **Always allow** if you want to review each file. A batch can partially succeed.
 4. Check the terminal and the outgoing results before sharing them. Return results to the same web chat until it gives a plain answer. Submit the answer and continue in the terminal. Exit OpenCode to close the queue. After interruption, check the working tree before retrying.
 
 Tested with OpenCode 2.6.6. This launcher uses a private server and temporary configuration without changing global defaults. Normal OpenCode history can persist. Existing project configuration and plugins may still load. Approved shell commands run as your user. Use trusted projects only. Like desktop sharing, the queue is accessible to other processes running as your user.
+
+### Context and session recovery
+
+In native terminal mode, run these from the WebAgent checkout, using the same trusted project path each time.
+
+```bash
+.venv/bin/webagent-code /path/to/project --list
+.venv/bin/webagent-code /path/to/project --resume
+.venv/bin/webagent-code /path/to/project --resume ses_ID --fresh-chat
+.venv/bin/webagent-code /path/to/project --context 64000
+```
+
+- **Continue same chat** sends only new turns. Return to the matching web conversation yourself. The sidebar shows the last six characters of the OpenCode session ID. WebAgent cannot check which browser conversation you selected.
+- **Summarize** appears when you run `/compact` in OpenCode or its context estimate reaches the configured threshold. Send the request as directed. Review the Markdown summary and choose **Submit checkpoint**. Summary replies cannot invoke tools. OpenCode stores the checkpoint and keeps recent context. If you compacted manually, type your next question in the terminal.
+- **Checkpoint · Start in fresh chat** means open a new web conversation and transfer the prepared prompt. Check private content before sending. A checkpoint is a summary, so verify important details against the files.
+- **Resume** selects the most recently used relay session for this project, or a listed ID. If the web conversation is gone, use `--fresh-chat` to resend the current OpenCode context on the next request. Check the working tree for partial changes before retrying interrupted operations. Unsubmitted replies and browser tabs are not recovered.
+
+The default local window is 32,000 estimated tokens with 25% reserved. Pass `--context` on each launch to change it (16,000–1,000,000). These are local planning settings. A web service may run out of context earlier. Background summaries are disabled so that only foreground requests need manual transfer. Use the launcher for resume so the private provider is configured.
+
+OpenCode retains the conversation in its own storage. WebAgent stores session IDs and message/tool fingerprints under `$XDG_STATE_HOME/webagent/sessions` (by default `~/.local/state/webagent/sessions`). Only sessions indexed by this launcher and still present in OpenCode appear in `--list`.
 
 ## Coding mode in the desktop and Brave relay
 

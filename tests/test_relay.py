@@ -43,11 +43,13 @@ def test_binding(tmp_path):
 @pytest.mark.skipif(os.getenv("WEBAGENT_E2E") != "1", reason="Requires OpenCode CLI v2")
 def test_panel_roundtrip(tmp_path, monkeypatch):
     assert shutil.which("opencode")
+    for scope in ("DATA", "STATE", "CACHE", "CONFIG"):
+        monkeypatch.setenv(f"XDG_{scope}_HOME", str(tmp_path / (".xdg-" + scope)))
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
 
-    from docparse.gui import Window, QApplication
+    from docparse.gui import QApplication, Window
 
     app = QApplication.instance() or QApplication([])
     assert app.platformName() == "offscreen"
@@ -128,9 +130,12 @@ def test_markdown_tool_copy(tmp_path, newline):
     text = PASTED.replace("\n", newline)
     result = parse_reply(REQUEST, text)
     assert result["tool"] == "docparse_read_document"
-    assert result["args"] == dict(
-        path="DAA/DAA UNIT-III.pdf", pages="", mode="auto", offset=0
-    )
+    assert result["args"] == {
+        "path": "DAA/DAA UNIT-III.pdf",
+        "pages": "",
+        "mode": "auto",
+        "offset": 0,
+    }
     (tmp_path / "abc.request").touch()
     submit(tmp_path, REQUEST, text)
     assert json.loads((tmp_path / "abc.reply").read_text()) == result

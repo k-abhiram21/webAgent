@@ -27,6 +27,20 @@ def parse_reply(request, text):
     if not text or text == request["prompt"].strip():
         raise ValueError("Enter the reply, not the outgoing prompt.")
     result = {"id": request["id"]}
+    if request.get("summary"):
+        if "<opencode:" in text.lower() or "</opencode:" in text.lower():
+            raise ValueError(
+                "A checkpoint cannot run tools. Return only the Markdown summary."
+            )
+        if not re.search(
+            r"^## (Objective|Requirements|Decisions|Work State|Next Move|Relevant Files|Important Context)\s*$",
+            text,
+            re.MULTILINE,
+        ):
+            raise ValueError(
+                "Use the requested OpenCode summary headings, including ## Objective."
+            )
+        return {**result, "text": text}
     if "<opencode:" not in text.lower() and "</opencode:" not in text.lower():
         return {**result, "text": text}
     fenced = re.fullmatch(r"```(?:xml|html|text|json)?\s*\n(.*?)\n```", text, re.DOTALL)
@@ -97,7 +111,7 @@ def submit(folder, request, text):
         tmp.unlink()
 
 
-def setup(folder, root, coding=False, *, interactive=False):
+def setup(folder, root, coding=False, *, interactive=False, context=32000):
     provider = Path(__file__).with_name("relay") / "provider.mjs"
     server = {
         "type": "local",
@@ -139,6 +153,22 @@ def setup(folder, root, coding=False, *, interactive=False):
             config.update(default_agent="webagent-code", model="webagent/relay")
             agent = config["agents"]["webagent-code"]
             agent["model"] = config["model"]
+            models = config["provider"]["webagent"]["models"]
+            models["relay"]["limit"] = {
+                "context": context,
+                "output": min(context // 4, 8192),
+            }
+            models["checkpoint"] = {
+                "name": "WebAgent summary",
+                "limit": models["relay"]["limit"],
+            }
+            config["compaction"] = {
+                "auto": True,
+                "background": False,
+                "buffer": "25%",
+                "keep": {"tokens": min(2048, context // 8)},
+            }
+            config["agents"]["compaction"] = {"model": "webagent/checkpoint"}
             for rule in agent["permissions"]:
                 if rule["action"] in {"write", "edit", "shell"}:
                     rule["effect"] = "ask"
