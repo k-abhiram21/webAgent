@@ -86,7 +86,7 @@ def table(rows):
     )
 
 
-def ocr(im):
+def ocr(im, *, block=False):
     data = io.BytesIO()
     im = ImageOps.exif_transpose(im)
     if "A" in im.getbands():
@@ -100,9 +100,19 @@ def ocr(im):
     with tempfile.TemporaryDirectory() as folder:
         base = Path(folder) / "output"
         p = subprocess.run(
-            ["tesseract", "stdin", str(base), "-l", "eng", "txt", "tsv"],
+            [
+                "tesseract",
+                "stdin",
+                str(base),
+                "-l",
+                "eng",
+                *(["--psm", "6"] if block else []),
+                "txt",
+                "tsv",
+            ],
             input=data.getvalue(),
             capture_output=True,
+            env=dict(os.environ, OMP_THREAD_LIMIT="1"),
             timeout=90,
         )
         if p.returncode:
@@ -126,7 +136,11 @@ def pdf_page(page, mode):
     low = sum(c.isalnum() for c in text) < 35 or text.count("�") > max(
         2, len(text) // 50
     )
-    if mode == "ocr" or (low and mode == "auto"):
+    if mode == "smart":
+        from .smart import analyze
+
+        return analyze(page, text, low, ocr)
+    if mode == "ocr" or (low and mode == "fast"):
         pix = page.get_pixmap(
             matrix=fitz.Matrix(
                 *(2 * [min(3, 3500 / max(page.rect.width, page.rect.height))])
@@ -242,7 +256,18 @@ def extract(path, spec="", mode="auto", private=False, progress=None):
         raise ValueError(f"Unsupported format: {ext}")
     if not path.is_file():
         raise ValueError(f"File missing: {path.name}")
-    if mode not in ("ocr", "auto", "layout", "text", "advanced", "vision"):
+    if mode == "auto" and ext == "pdf":
+        mode = "smart"
+    if mode not in (
+        "ocr",
+        "auto",
+        "smart",
+        "fast",
+        "layout",
+        "text",
+        "advanced",
+        "vision",
+    ):
         raise ValueError("Unknown mode")
     vision_key = ""
     if mode == "vision":
@@ -287,9 +312,13 @@ def extract(path, spec="", mode="auto", private=False, progress=None):
         if hit:
             item = json.loads(hit[0])
         else:
-            text, method = reader()
+            text, method, *quality = reader()
             item = dict(number=i, label=label, method=method, text=text.strip())
-            if db:
+            if quality:
+                item["quality"] = quality[0]
+            if db and not any(
+                "OCR failed" in f for f in item.get("quality", {}).get("flags", [])
+            ):
                 with db:
                     db.execute(
                         "INSERT OR REPLACE INTO pages VALUES (?,?)",

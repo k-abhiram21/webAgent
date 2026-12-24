@@ -27,8 +27,9 @@ from PySide6.QtWidgets import (
 )
 
 from .chunks import units
-from .core import IMAGES, clear_cache, extract, render, select
+from .core import IMAGES, clear_cache, extract, pages, render, select
 from .picker import choose_files, configured_root
+from .smart import priority_pages, report, supplement
 
 STYLE = """
 QWidget {background:#f4f6fb;color:#182842;font:14px 'Noto Sans'}
@@ -116,7 +117,7 @@ class Window(QMainWindow):
             button("Paste image", self.paste),
         )
         self.mode = QComboBox()
-        self.mode.addItems(["Auto", "Text", "OCR", "Layout", "Advanced"])
+        self.mode.addItems(["Smart", "Fast", "Text", "OCR", "Layout", "Advanced"])
         row(left, label("PDF mode for new files"), self.mode)
         self.private = QCheckBox("Skip cache for new files")
         self.private.setChecked(private)
@@ -130,6 +131,7 @@ class Window(QMainWindow):
         self.merge.setChecked(True)
         left.addWidget(self.merge)
         left.addWidget(button("Remove selected file", self.remove_selected))
+        left.addWidget(button("Quality report…", self.quality_report))
         left.addWidget(button("Read page with local vision", self.vision))
 
         row(left, button("Clear list", self.clear), button("Clear cache", self.purge))
@@ -285,6 +287,61 @@ class Window(QMainWindow):
         show_page()
         dialog.exec()
 
+    def quality_report(self):
+        i = self.list.currentRow()
+        if self.worker or i not in self.docs:
+            return self.feedback.setText("Select a parsed PDF first.")
+        doc = self.docs[i]
+        if not any("quality" in part for part in doc["parts"]):
+            return self.feedback.setText("Add a PDF in Smart mode for image analysis.")
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Extraction quality · " + doc["source"])
+        dialog.resize(710, 540)
+        layout = QVBoxLayout(dialog)
+        text = QPlainTextEdit(report(doc))
+        text.setReadOnly(True)
+        layout.addWidget(text, 1)
+        layout.addWidget(
+            QLabel(
+                "Append local AI transcriptions to selected pages. This can take minutes."
+            )
+        )
+        spec = QLineEdit()
+        spec.setPlaceholderText("Page numbers, e.g. 3, 95-97")
+        selection = QHBoxLayout()
+        selection.addWidget(spec, 1)
+        priority = priority_pages(doc)
+        if priority:
+            fill = QPushButton(f"Select {len(priority)} priority pages")
+            fill.clicked.connect(lambda: spec.setText(",".join(priority)))
+            selection.addWidget(fill)
+        layout.addLayout(selection)
+        action = QPushButton("Add local vision to these pages")
+        layout.addWidget(action)
+
+        def run():
+            try:
+                if not spec.text().strip():
+                    raise ValueError("Enter pages to process.")
+                ids = pages(spec.text(), len(doc["parts"]))
+                ids = [
+                    str(n) for n in ids if not doc["parts"][n - 1].get("vision_added")
+                ]
+                if not ids:
+                    raise ValueError("Vision already added for these pages.")
+            except ValueError as e:
+                QMessageBox.warning(dialog, "Select pages", str(e))
+                return
+            dialog.accept()
+            path = Path(self.list.item(i).toolTip())
+            self.queue.append(
+                (path, "vision", self.private.isChecked(), ",".join(ids), i)
+            )
+            self.start_next()
+
+        action.clicked.connect(run)
+        dialog.exec()
+
     def vision(self):
         i = self.list.currentRow()
         if i not in self.docs:
@@ -330,7 +387,8 @@ class Window(QMainWindow):
             return
         self.refresh()
         path, mode, private, *selection = self.queue.pop(0)
-        w = self.worker = Worker(path, mode, private, *selection)
+        w = self.worker = Worker(path, mode, private, *selection[:1])
+        w.target = selection[1] if len(selection) > 1 else None
         w.progress.connect(self.progress)
         w.ready.connect(self.accept_doc)
         w.failed.connect(self.failure)
@@ -351,6 +409,10 @@ class Window(QMainWindow):
         )
 
     def accept_doc(self, d):
+        if self.worker.target is not None:
+            supplement(self.docs[self.worker.target], d)
+            self.feedback.setText("Local vision added. Verify against original.")
+            return
         i = self.list.count()
         self.docs[i] = d
         is_vision = self.worker.args[1] == "vision"
@@ -445,6 +507,9 @@ class Window(QMainWindow):
         )
         self.preview.setPlainText(text)
         info = f"{len(docs)} files   ·   {len(parts)} sections   ·   {len(text):,} characters   ·   ~{(len(text) + 3) // 4:,} tokens"
+        visuals = sum(bool(p.get("quality", {}).get("images")) for p in parts)
+        if visuals:
+            info += f"\n{visuals} pages with images · Check code and diagrams in Quality report."
         if any("low confidence" in p["method"] for p in parts):
             info += "   ·   Low OCR confidence — check original"
         elif any(p["method"] == "OCR" for p in parts):

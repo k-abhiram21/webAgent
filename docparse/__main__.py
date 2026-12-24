@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from .core import clear_cache, extract, render, select
+from .smart import report, supplement
 
 
 def copy_text(text):
@@ -31,11 +32,27 @@ def main():
     p.add_argument("--search", default="", help="Only matching sections")
     p.add_argument(
         "--mode",
-        choices=["auto", "layout", "advanced", "text", "ocr", "vision"],
+        choices=[
+            "auto",
+            "smart",
+            "fast",
+            "layout",
+            "advanced",
+            "text",
+            "ocr",
+            "vision",
+        ],
         default="auto",
     )
     p.add_argument(
         "--format", choices=["markdown", "text", "compact", "json"], default="markdown"
+    )
+    p.add_argument(
+        "--report", action="store_true", help="Print Smart PDF quality report to stderr"
+    )
+    p.add_argument(
+        "--vision-pages",
+        help="Append local vision to selected Smart PDF pages, e.g. 3,95-97",
     )
     p.add_argument("--output", "-o", type=Path)
     for flag in ["copy", "private", "clear-cache", "gui", "merge", "mcp"]:
@@ -55,10 +72,26 @@ def main():
 
         return launch(a.files, a.private)
     try:
-        docs = [
-            select(extract(path, a.pages, a.mode, a.private), query=a.search)
-            for path in a.files
-        ]
+        docs = []
+        for path in a.files:
+            if (a.report or a.vision_pages is not None) and (
+                a.mode not in ("auto", "smart") or path.suffix.lower() != ".pdf"
+            ):
+                p.error("Report and vision supplements require Smart PDF extraction")
+            doc = extract(path, a.pages, a.mode, a.private)
+            if a.vision_pages is not None:
+                from .core import pages
+
+                available = {part["number"] for part in doc["parts"]}
+                if (
+                    not a.vision_pages.strip()
+                    or not set(pages(a.vision_pages, max(available))) <= available
+                ):
+                    p.error("Select vision pages within the requested PDF pages")
+                supplement(doc, extract(path, a.vision_pages, "vision", a.private))
+            if a.report:
+                print(report(doc), file=sys.stderr)
+            docs.append(select(doc, query=a.search))
         if not any(d["parts"] for d in docs):
             p.error("No matching sections")
         text = render(docs, a.format)

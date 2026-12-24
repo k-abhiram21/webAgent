@@ -36,10 +36,22 @@ Files are merged in argument order by default. CLI export refuses to overwrite e
 
 ## Extraction choices
 
-- **Auto** uses native PDF text and switches to Tesseract for sparse or broken pages. Images use English OCR. Low-confidence OCR is labeled. Even high-confidence results can contain mistakes.
+- **Smart** (default, also called `auto`) runs local English OCR on embedded PDF images, even on pages with readable headers. It inserts labeled results among native text blocks in approximate reading order. It retries likely pseudocode as a single block. Check symbols, indentation and diagram relationships. Small images under 8 points on either side are skipped. Vector drawings and complex layouts can still be missed.
+- **Fast** uses native PDF text and switches to Tesseract for sparse or broken pages. Images use English OCR. Low-confidence OCR is labeled. Even high-confidence results can contain mistakes.
 - **Text** reads embedded PDF text only. **OCR** forces recognition, useful for pages that mix a text header and scanned content.
 - **Layout** detects PDF tables and renders rows as Markdown. **Advanced** uses PyMuPDF4LLM for more complex PDFs. Both can miss figures or change reading order.
 - DOCX, PPTX and XLSX use native Python format readers. Spreadsheet formulas depend on stored calculation results. CSV, TSV and common UTF-8 text files are also supported. Legacy Word (.doc) uses LibreOffice headless conversion to text. Install LibreOffice on PATH or put the absolute soffice executable path in ~/.config/docparse/soffice.path. Older .xls and .ppt are unsupported. Handwriting and equations need manual review. Embedded Office pictures are not processed.
+
+## Checking a Smart PDF
+
+Select the PDF and open **Quality report**. Review image counts and flagged pages. Enter page numbers such as `3,95-97` to append local vision output to those pages in the current document. Reopening the PDF requires selecting supplements again. Cached vision results are reused unless you skip caching. OCR counts indicate detected text, including possible noise. They do not measure transcription accuracy.
+
+```sh
+docparse notes.pdf --report > notes.md
+docparse notes.pdf --report --vision-pages 3,95-97 > reviewed.md
+```
+
+The report goes to stderr before text filtering. The vision supplement accepts a subset of the extracted pages. Use `--private` to avoid cache reads and writes.
 
 ## Optional local vision
 
