@@ -22,6 +22,8 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSpinBox,
+    QTabWidget,
+    QInputDialog,
     QVBoxLayout,
     QWidget,
 )
@@ -71,7 +73,7 @@ class Worker(QThread):
 class Window(QMainWindow):
     def __init__(self, files=(), private=False):
         super().__init__()
-        self.setWindowTitle("WebAgent · Local document composer")
+        self.setWindowTitle("WebAgent")
         self.resize(1110, 720)
         self.setAcceptDrops(True)
         self.setStyleSheet(STYLE)
@@ -81,7 +83,13 @@ class Window(QMainWindow):
         self.worker = None
         self.inputs = set()
         root = QWidget()
-        self.setCentralWidget(root)
+        self.tabs = QTabWidget()
+        self.tabs.addTab(root, "Documents")
+        self.setCentralWidget(self.tabs)
+        from .panel import Panel
+
+        self.relay = Panel(composer=self)
+        self.tabs.addTab(self.relay, "Study relay")
         layout = QHBoxLayout(root)
         layout.setContentsMargins(22, 22, 22, 22)
         layout.setSpacing(20)
@@ -131,7 +139,11 @@ class Window(QMainWindow):
         self.merge.setChecked(True)
         left.addWidget(self.merge)
         left.addWidget(button("Remove selected file", self.remove_selected))
-        left.addWidget(button("Quality report…", self.quality_report))
+        row(
+            left,
+            button("Quality report…", self.quality_report),
+            button("Diagram…", self.diagram),
+        )
         self.engine = QComboBox()
         self.engine.addItem("GLM-OCR · text & math", "vision")
         self.engine.addItem("Gemma · diagrams", "gemma")
@@ -143,7 +155,11 @@ class Window(QMainWindow):
         self.feedback.setWordWrap(True)
         self.feedback.setFixedWidth(265)
         left.addWidget(self.feedback)
-        right.addWidget(label("Your prompt", False))
+        row(
+            right,
+            label("Your prompt", False),
+            button("Use in Study relay →", self.to_relay),
+        ).insertStretch(1)
         self.prompt = QPlainTextEdit()
         self.prompt.setPlaceholderText(
             "What should the chat do with these documents? Leave blank to copy just the text."
@@ -191,7 +207,12 @@ class Window(QMainWindow):
             self.parts_button,
             self.copy_button,
         ).insertStretch(1)
-        QShortcut("Ctrl+Return", self, activated=self.copy_button.click)
+        QShortcut(
+            "Ctrl+Return",
+            root,
+            activated=self.copy_button.click,
+            context=Qt.ShortcutContext.WidgetWithChildrenShortcut,
+        )
         self.copy_button.setToolTip(
             "Copy your prompt and the full text shown below (Ctrl+Enter)"
         )
@@ -202,12 +223,78 @@ class Window(QMainWindow):
             w.textChanged.connect(self.refresh)
         self.fmt.currentTextChanged.connect(self.refresh)
         self.merge.toggled.connect(self.changed)
-        QShortcut(QKeySequence.StandardKey.Open, self, activated=self.browse)
+        QShortcut(
+            QKeySequence.StandardKey.Open,
+            root,
+            activated=self.browse,
+            context=Qt.ShortcutContext.WidgetWithChildrenShortcut,
+        )
         QShortcut(
             QKeySequence.StandardKey.Paste, self.preview, activated=self.paste
         ).setContext(Qt.ShortcutContext.WidgetShortcut)
         self.prompt.setPlainText(os.environ.pop("WEBAGENT_INITIAL_PROMPT", ""))
         self.add(files)
+
+    def diagram(self):
+        from .diagram_ui import DiagramDialog
+
+        i = self.list.currentRow()
+        if self.worker or i not in self.docs:
+            return self.feedback.setText("Select a parsed file first.")
+        parts = self.docs[i]["parts"]
+        index = 0
+        if len(parts) > 1:
+            spec = self.range.text().strip()
+            if spec.isdecimal() and 1 <= int(spec) <= len(parts):
+                index = int(spec) - 1
+            else:
+                n, ok = QInputDialog.getInt(
+                    self, "Select diagram", "Page, slide or frame", 1, 1, len(parts)
+                )
+                if not ok:
+                    return
+                index = n - 1
+        try:
+            dialog = DiagramDialog(
+                self, Path(self.list.item(i).toolTip()), parts[index]
+            )
+        except Exception as e:
+            return self.failure(str(e))
+        if dialog.exec():
+            self.refresh()
+            self.feedback.setText(
+                f"Diagram selection updated · {parts[index]['label']}"
+            )
+        dialog.deleteLater()
+
+    def to_relay(self):
+        self.refresh()
+        if self.worker or (self.docs and not self.payload):
+            return self.feedback.setText("Wait for a valid document preview first.")
+        relay = self.relay
+        if not relay.ask.isEnabled():
+            self.tabs.setCurrentWidget(relay)
+            relay.note.setText("Finish this turn or choose New chat before importing.")
+            return
+        files = []
+        for i in self.docs:
+            if self.merge.isChecked() or i == self.list.currentRow():
+                path = Path(self.list.item(i).toolTip())
+                if relay.root and path.is_relative_to(relay.root) and path not in files:
+                    files.append(path)
+        question = self.prompt.toPlainText().strip()
+        if len(question.encode("utf-16-le")) // 2 > relay.question.maxLength():
+            return self.feedback.setText(
+                "Shorten the question before using Study relay."
+            )
+        relay.select_files(files)
+        relay.question.setText(question)
+        relay.attach.setChecked(bool(self.payload))
+        self.tabs.setCurrentWidget(relay)
+        relay.note.setText(
+            "Review the notes folder and question, then Ask. Only files under the folder are available to tools."
+        )
+        relay.question.setFocus()
 
     def changed(self, *_):
         self.range.clear()
@@ -459,6 +546,7 @@ class Window(QMainWindow):
     def refresh(self, *_):
         self.delay.stop()
         self.payload = ""
+        self.document_text = ""
         for b in (
             self.copy_button,
             self.export_button,
@@ -492,6 +580,7 @@ class Window(QMainWindow):
         fmt = self.fmt.currentText().lower()
         prompt = self.prompt.toPlainText().strip()
         text = render(docs, fmt)
+        self.document_text = text
         if prompt:
             if fmt == "json":
                 text = json.dumps(
@@ -512,9 +601,7 @@ class Window(QMainWindow):
             or self.search.text().strip()
             or (not self.merge.isChecked() and len(self.docs) > 1)
         )
-        self.copy_button.setText(
-            "Copy filtered message" if filtered else "Copy full message"
-        )
+        self.copy_button.setText("Copy filtered" if filtered else "Copy full message")
         self.preview.setPlainText(text)
         info = f"{len(docs)} files   ·   {len(parts)} sections   ·   {len(text):,} characters   ·   ~{(len(text) + 3) // 4:,} tokens"
         visuals = sum(bool(p.get("quality", {}).get("images")) for p in parts)
@@ -529,6 +616,9 @@ class Window(QMainWindow):
         missing = sum(not p["text"].strip() for p in parts)
         if missing:
             info += f"\n{missing} sections have no readable text. Check the originals."
+        count = sum(len(p.get("diagrams", {})) for p in parts)
+        if count:
+            info += f"\n{count} approved diagram(s) · Diagram… to edit or remove"
         self.stats.setText(info)
 
     def copy_parts(self):
@@ -583,11 +673,15 @@ class Window(QMainWindow):
             self.feedback.setText("Wait for extraction to finish.")
             event.ignore()
         else:
+            self.relay.close()
             self.temp.cleanup()
 
 
-def launch(files, private):
+def launch(files, private, relay=False):
     app = QApplication([])
     w = Window(files, private)
+    if relay:
+        w.relay.question.setText(w.prompt.toPlainText())
+        w.tabs.setCurrentWidget(w.relay)
     w.show()
     return app.exec()

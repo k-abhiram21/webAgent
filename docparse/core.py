@@ -368,6 +368,13 @@ def extract(path, spec="", mode="auto", private=False, progress=None):
     return dict(source=path.name, parts=items)
 
 
+def section_text(part):
+    text = part["text"]
+    for name, graph in part.get("diagrams", {}).items():
+        text += f"\n\n[Reviewed diagram · {name} · Tadpole DGM]\n{graph}\n[End diagram]"
+    return text.strip() if part.get("diagrams") else text
+
+
 def select(doc, spec="", query=""):
     ids = pages(spec, len(doc["parts"]))
     return dict(
@@ -376,7 +383,7 @@ def select(doc, spec="", query=""):
             doc["parts"][i - 1]
             for i in ids
             if " ".join(query.casefold().split())
-            in " ".join(doc["parts"][i - 1]["text"].casefold().split())
+            in " ".join(section_text(doc["parts"][i - 1]).casefold().split())
         ],
     )
 
@@ -400,7 +407,7 @@ def render(docs, fmt="markdown"):
                     else ""
                 )
             )
-            lines.append(part["text"] or "[No readable text detected]")
+            lines.append(section_text(part) or "[No readable text detected]")
     if fmt == "compact":
         return "\n".join(
             " ".join(s.split()) for s in "\n".join(lines).splitlines() if s.strip()

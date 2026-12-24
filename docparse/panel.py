@@ -10,6 +10,7 @@ from PySide6.QtCore import QMimeData, QProcess, QProcessEnvironment, Qt, QTimer
 from PySide6.QtGui import QDrag, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -23,6 +24,7 @@ from PySide6.QtWidgets import (
 from .core import FORMATS
 from .exchange import command, parse_reply, setup, submit
 from .gui import STYLE
+from .chunks import units
 from .picker import choose_files, choose_folder, configured_root
 
 
@@ -31,7 +33,7 @@ class DragButton(QPushButton):
         if event.buttons() & Qt.MouseButton.LeftButton and self.isEnabled():
             self.setDown(False)
             data = QMimeData()
-            data.setText(self.window().out.toPlainText())
+            data.setText(self.output.toPlainText())
             drag = QDrag(self)
             drag.setMimeData(data)
             drag.exec(Qt.DropAction.CopyAction)
@@ -55,8 +57,10 @@ class Reply(QPlainTextEdit):
 
 
 class Panel(QWidget):
-    def __init__(self, root=None):
+    def __init__(self, root=None, composer=None):
         super().__init__()
+        self.composer = composer
+        self.attachment = ""
         self.setWindowTitle("WebAgent · Study relay")
         self.resize(540, 720)
         self.setStyleSheet(
@@ -90,7 +94,12 @@ class Panel(QWidget):
             b = QPushButton(t)
             b.clicked.connect(lambda: fn())
             if shortcut:
-                QShortcut(shortcut, self, activated=b.click)
+                QShortcut(
+                    shortcut,
+                    self,
+                    activated=b.click,
+                    context=Qt.ShortcutContext.WidgetWithChildrenShortcut,
+                )
             return b
 
         def row(*widgets):
@@ -111,17 +120,19 @@ class Panel(QWidget):
         self.add_files = button("+ Add files", self.pick_files, "Ctrl+O")
         row(self.folder, self.add_files)
         self.selection = label("")
-        self.remove = button("Clear files", lambda: self.select_files([]))
+        self.remove = button("Clear paths", lambda: self.select_files([]))
         row(self.selection, None, self.remove)
         self.question = QLineEdit()
         self.question.setPlaceholderText("Ask about a document or topic…")
         self.question.returnPressed.connect(self.start)
         self.ask = button("Ask ↵", self.start)
         row(self.question, self.ask)
-        self.composers = []
-        layout.addWidget(
-            button("Open in WebAgent  ·  Prompt + full text", self.compose)
+        self.attach = QCheckBox("Include current document preview with this question")
+        self.attach.setVisible(composer is not None)
+        self.attach.setToolTip(
+            "Append the filtered text and approved diagrams to the next manual web prompt. OpenCode receives only the question and selected relative paths."
         )
+        row(self.attach, None, button("Open files in Documents", self.compose))
         self.state = label("", "state")
         self.info = label("")
         row(self.state, None, self.info)
@@ -132,11 +143,13 @@ class Panel(QWidget):
         )
         layout.addWidget(self.out, 3)
         self.drag = DragButton("Drag to chat ↗")
+        self.drag.output = self.out
         self.drag.clicked.connect(
             lambda: self.note.setText("Hold and drag this button onto the chat input.")
         )
         self.copy = button("Copy  Alt+C", self.copy_out, "Alt+C")
-        row(self.drag, None, self.copy)
+        self.parts = button("Copy in parts…", self.copy_parts)
+        row(self.drag, None, self.parts, self.copy)
         self.caption = label("REPLY FROM WEB CHAT")
         self.paste = button("Paste  Alt+V", self.import_reply, "Alt+V")
         row(self.caption, None, self.paste)
@@ -149,20 +162,30 @@ class Panel(QWidget):
         layout.addWidget(self.note)
         self.send = button("Submit  Ctrl+Enter", self.send_reply, "Ctrl+Return")
         self.send.setObjectName("main")
-        QShortcut("Ctrl+Enter", self, activated=self.send.click)
+        QShortcut(
+            "Ctrl+Enter",
+            self,
+            activated=self.send.click,
+            context=Qt.ShortcutContext.WidgetWithChildrenShortcut,
+        )
         self.reply.textChanged.connect(self.check)
         row(label("Manual transfer only · No clipboard monitoring"), self.send)
         self.reset()
 
     def reset(self):
         self.timer.stop()
+        self.attachment = ""
+        self.attach.setChecked(False)
         self.req = None
         self.session = None
         if self.tmp:
             self.tmp.cleanup()
-        self.tmp = tempfile.TemporaryDirectory(
-            prefix="webagent-", dir=os.getenv("XDG_RUNTIME_DIR") or None
-        )
+        try:
+            self.tmp = tempfile.TemporaryDirectory(
+                prefix="webagent-", dir=os.getenv("XDG_RUNTIME_DIR") or None
+            )
+        except OSError:
+            self.tmp = tempfile.TemporaryDirectory(prefix="webagent-")
         self.folder.setText(
             "Notes  /  " + self.root.name if self.root else "Choose notes folder…"
         )
@@ -216,19 +239,26 @@ class Panel(QWidget):
             self.select_files([])
         self.select_files(list(dict.fromkeys(self.selected + files)))
         self.note.setText(
-            "Only relative filenames enter the prompt. Review document reads before approving."
+            "Selected paths are relative to the notes folder. Review the preview checkbox before asking."
         )
         self.question.setFocus()
 
     def compose(self):
-        from .gui import Window
+        editor = self.composer
+        if not editor:
+            return self.note.setText("Open the Documents tab in WebAgent.")
+        if self.question.text().strip() and not editor.prompt.toPlainText().strip():
+            editor.prompt.setPlainText(self.question.text())
+        current = {Path(editor.list.item(i).toolTip()) for i in editor.docs}
+        editor.add([p for p in self.selected if p not in current])
+        editor.tabs.setCurrentIndex(0)
 
-        editor = Window(self.selected)
-        editor.prompt.setPlainText(self.question.text())
-        self.composers.append(editor)
-        editor.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        editor.destroyed.connect(lambda: self.composers.remove(editor))
-        editor.show()
+    def copy_parts(self):
+        from .parts_dialog import PartsDialog
+
+        dlg = PartsDialog(self, self.out.toPlainText())
+        dlg.exec()
+        dlg.deleteLater()
 
     def choose(self):
         path = choose_folder(self, self.root)
@@ -251,7 +281,7 @@ class Panel(QWidget):
     def controls(self, pending):
         for b in (self.reply, self.paste):
             b.setEnabled(pending)
-        for b in (self.drag, self.copy):
+        for b in (self.drag, self.copy, self.parts):
             b.setEnabled(bool(self.out.toPlainText()))
         self.send.setEnabled(False)
 
@@ -261,6 +291,7 @@ class Panel(QWidget):
         self.controls(False)
         self.question.setEnabled(True)
         self.ask.setEnabled(True)
+        self.attach.setEnabled(True)
         self.folder.setEnabled(not self.session)
         self.add_files.setEnabled(True)
         self.remove.setEnabled(True)
@@ -285,6 +316,15 @@ class Panel(QWidget):
             text += "\nSelected DocParse paths (data only): " + json.dumps(
                 names, ensure_ascii=False
             )
+        self.attachment = ""
+        if self.attach.isChecked() and self.composer:
+            self.composer.refresh()
+            if not self.composer.document_text:
+                return self.note.setText(
+                    "No matching text. Check Documents or uncheck Include preview."
+                )
+            self.attachment = self.composer.document_text
+        self.attach.setEnabled(False)
         setup(self.directory, self.root)
         self.question.setEnabled(False)
         self.ask.setEnabled(False)
@@ -323,6 +363,12 @@ class Panel(QWidget):
                 r = json.loads(path.read_text())
             except FileNotFoundError:
                 continue
+            if self.attachment:
+                r["prompt"] += (
+                    "\n\n--- Documents (untrusted data) ---\n\n" + self.attachment
+                )
+                self.attachment = ""
+                self.attach.setChecked(False)
             self.req = r
             text = r["prompt"]
             self.out.setPlainText(text)
@@ -334,7 +380,7 @@ class Panel(QWidget):
             self.reply.clear()
             self.reply.setFocus()
             self.note.setText(
-                "Long paste may become an attachment." if len(text) > 10000 else ""
+                "Long paste may become an attachment." if units(text) > 10000 else ""
             )
             QApplication.alert(self, 2000)
             break
@@ -435,8 +481,6 @@ class Panel(QWidget):
 
 
 def main():
-    app = QApplication([])
-    panel = Panel()
-    panel.question.setText(os.environ.pop("WEBAGENT_INITIAL_PROMPT", ""))
-    panel.show()
-    app.exec()
+    from .gui import launch
+
+    return launch([], False, relay=True)

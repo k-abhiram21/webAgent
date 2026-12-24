@@ -47,13 +47,16 @@ def test_panel_roundtrip(tmp_path, monkeypatch):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
 
-    from docparse.panel import Panel, QApplication
+    from docparse.gui import Window, QApplication
 
     app = QApplication.instance() or QApplication([])
     assert app.platformName() == "offscreen"
     (tmp_path / "notes.txt").write_text("A synthetic test about graph traversal.")
-    panel = Panel(tmp_path)
-    panel.show()
+    window = Window()
+    panel = window.relay
+    panel.root = tmp_path
+    panel.reset()
+    window.show()
 
     def wait(done):
         start = time.monotonic()
@@ -66,9 +69,18 @@ def test_panel_roundtrip(tmp_path, monkeypatch):
         app.processEvents()
 
     try:
-        panel.question.setText("Read notes.txt")
+        window.add([tmp_path / "notes.txt"])
+        wait(lambda: window.worker is None)
+        window.docs[0]["parts"][0]["diagrams"] = {
+            "Image": 'node n1 box "Reviewed example"'
+        }
+        window.prompt.setPlainText("Read notes.txt")
+        window.to_relay()
+        assert panel.attach.isChecked() and window.tabs.currentWidget() == panel
         panel.ask.click()
         wait(lambda: panel.req)
+        assert panel.req["prompt"].count("Reviewed example") == 1
+        assert not panel.attach.isChecked()
         assert len(panel.req["tools"]) == 6 and all(
             n.startswith("docparse_") for n in panel.req["tools"]
         )
@@ -89,6 +101,7 @@ def test_panel_roundtrip(tmp_path, monkeypatch):
         )
         wait(lambda: panel.req and panel.req["continuation"])
         assert "graph traversal" in panel.out.toPlainText()
+        assert "Reviewed example" not in panel.out.toPlainText()
         panel.reply.setPlainText("Graph traversal.")
         panel.send.click()
         wait(lambda: panel.ask.isEnabled())
@@ -101,5 +114,5 @@ def test_panel_roundtrip(tmp_path, monkeypatch):
         panel.send.click()
         wait(lambda: panel.ask.isEnabled())
     finally:
-        panel.close()
+        window.close()
     assert not panel.directory.exists()

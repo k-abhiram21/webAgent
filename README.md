@@ -13,9 +13,9 @@ uv run docparse
 
 Open **WebAgent** or run `webagent`. Enter your question under **Your prompt**. The preview combines your prompt with all extracted sections by default. Press **Copy full message** (Ctrl+Enter) to copy plain text. No OpenCode process, MCP connection or chat login is required. Uncheck **Include all files** for single-document filters.
 
-Use **Add files** (Ctrl+O) in either interface to open the native KDE file dialog at your configured notes folder. Open a course subfolder and select one or more files. Other desktops use Qt's file dialog. Relay includes only selected relative filenames in your question and requests the text through DocParse.
+Use **Add files** (Ctrl+O) in either interface to open the native KDE file dialog at your configured notes folder. Open a course subfolder and select one or more files. Other desktops use Qt's file dialog. The Study relay tab passes selected relative filenames to OpenCode. You can also include the Documents preview in the outgoing web prompt.
 
-Drop files into the window or use **Paste image**. Select a file, enter a page range, or filter sections by a phrase. **Copy preview** copies everything visible in the filtered preview. **Copy selection** copies highlighted text only. **Combine all documents** searches across imported files. Use **View original** for PDFs and images, including OCR checks. **Export** saves the displayed format. To reprocess a PDF, change mode before adding it again.
+Drop files into the window or use **Paste image**. Select a file, enter a page range, or filter sections by a phrase. **Copy filtered** copies everything visible in the filtered preview. **Copy selection** copies highlighted text only. **Include all files** searches across imported files. Use **View original** for PDFs and images, including OCR checks. **Export** saves the displayed format. To reprocess a PDF, change mode before adding it again.
 
 ## CLI
 
@@ -107,7 +107,20 @@ uv run python -m pytest -q
 
 Fixtures are generated locally. Tests cover page ranges, cache invalidation, PDF extraction, clean JSON output, spreadsheet conversion, the Qt interface, and the MCP stdio connection and path boundaries.
 
+## Review a diagram with Tadpole (optional)
+
+Choose a parsed document in **Documents**, enter a single page or slide number if needed, then select **Diagram…**. Pick an embedded image or a whole PDF page. Standalone images, supported images inside DOCX files and pictures on PPTX slides also work. Select **Extract with Tadpole 0.8B** to start local inference for that one image.
+
+Compare the source with the reconstruction. Scroll to zoom and drag to pan. Edit the text below to fix labels, missing connections or arrow directions. For example, given two existing nodes, `edge n1 n2` draws an arrow and `edge n1 n2 line style=dashed` draws a dashed line. The layout is approximate. The preview focuses on nodes and connections and omits details such as grouping and class attributes. Check the full text before sharing.
+
+**Include in prompt** adds the reviewed graph text to that section for this session. Select the same region again to edit or remove it. **Cancel** discards pending changes and keeps any previous approval. Filters and exports apply to the approved text. Independent MCP reads of the source file do not contain session edits.
+
+For a new installation, put `tadpole-0.8b-Q4_K_M.gguf` and `mmproj-tadpole-0.8b-f16.gguf` from [Srinjoy99's GGUF distribution](https://huggingface.co/Srinjoy99/tadpole-0.8b-GGUF) in `$XDG_DATA_HOME/webagent/tadpole/` (normally `~/.local/share/webagent/tadpole/`). Use a multimodal llama-server on PATH or set `WEBAGENT_LLAMA_SERVER` to its absolute path. The app also checks `/usr/lib/ollama/llama-server`. Each extraction starts a temporary loopback server in offline mode and stops it on completion or cancellation.
+
 ## WebAgent Relay (manual study mode)
+
+Switch tabs directly or choose **Use in Study relay →** in Documents to bring over the question and select files under the relay root. **Include current document preview** snapshots the filtered documents and approved graph text at **Ask**. This appends them once to the outgoing manual web prompt, leaving the OpenCode command line free of the document body. Uncheck it for a tools-only turn. **Clear paths** clears the tool file selection independently. Check the full outgoing prompt before copying, especially for files outside the tools folder. **Copy in parts…** works on the combined message.
+
 
 Run `webagent-relay` or `uv run webagent-relay` with the OpenCode v2 CLI installed. Place the panel beside a new chat in a browser you control. No browser extension, browser login credentials or model API key is required by the relay.
 
@@ -131,7 +144,7 @@ Run the integration test with `WEBAGENT_E2E=1 QT_QPA_PLATFORM=offscreen uv run p
 The v2 server plugin in `opencode/webagent.js` registers two explicit commands. It opens local Qt windows, which use the same code as the standalone applications. The plugin expects the desktop session's local server and the two launchers at `~/.local/bin/webagent` and `~/.local/bin/webagent-relay`. Link the plugin file into `~/.config/opencode/plugins/` and run `opencode reload`.
 
 - `/webagent` opens the offline composer. Optional command text prefills the prompt.
-- `/study-relay` opens the separate tool-based workflow. **Open in WebAgent** carries selected files and the question into the offline composer.
+- `/study-relay` opens WebAgent on the Study relay tab. **Open files in Documents** imports the selected files and fills an empty prompt.
 
 Review the preview before sharing. Long messages can exceed a chat's context or be converted into attachments by the chat application. Copied text includes all extracted sections unless filtered, including OCR errors. Diagrams and embedded images are not automatically described.
 
