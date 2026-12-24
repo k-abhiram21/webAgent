@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>WebAgent</title>
+<link rel="stylesheet" href="panel.css"><script defer src="panel.js"></script></head>
+<body>
+<header><strong>WebAgent</strong><button id="connect">Connect</button></header>
+<main>
+<small>DOCUMENT QUEUE</small>
+<h1 id="part">Waiting for WebAgent</h1>
+<progress id="bar" value="0" max="1"></progress>
+<div id="meta">Share a message from Copy in parts.</div>
+<button id="copy" disabled>Copy next</button>
+<div class="row"><button id="back" disabled>Previous</button><button id="retry" disabled>Re-copy last</button></div>
+<div id="status" role="status">Keep the desktop queue open.</div>
+<div class="row"><label>Go to <input type="number" id="jump" min="1" value="1" disabled></label><button id="go" disabled>Show part</button></div>
+<div class="row"><small>PREVIEW</small><button draggable="true" id="drag" disabled>Drag to chat ↗</button></div>
+<pre id="text"></pre>
+<button id="advance" disabled>Next after drag →</button>
+<footer>Paste and send each part yourself. Progress tracks copies and skips, not delivery. Clipboard history may retain copies.</footer>
+</main></body></html>

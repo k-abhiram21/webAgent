@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "WebAgent · Document queue",
+  "version": "0.1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqfwag5SoVvIV44YmM/dPrqnHbDS5aMRs9ZygOTl8W2k98Kaxtf6CvXEYwKdiBIIMy0zLIwmgMhX0k/msRwDxSFa4pdsJSJTcwoRAPPQaS5Wf61bGxybTDXzc2L6x6cNnBt1UbpKj6zhVR7qeE+VKdINUfZD61G97xRbSV1Vm5ULgXodlffu3pQMa8BEE+7mSeyZtRJzdZW5QeMnmry/6oaBhFitWdcWLm8JmToxez+A4XqOiZk9jaJ2LEnEo4JxKd/4kbOUZ/pH5xt+YkKQkRwXuUvVrwhrfDJS/itiynf+ThFYTzHEi5w0tpTVrCPYOsDPUMqKWFmEJzyJGZ/jrNQIDAQAB",
+  "permissions": ["nativeMessaging","sidePanel","clipboardWrite"],
+  "action": {"default_title": "Open WebAgent"},
+  "side_panel": {"default_path":"panel.html"},
+  "background": {"service_worker":"worker.js"},
+  "commands": {"copy-next":{"suggested_key":{"default":"Ctrl+Shift+Y"},"description":"Copy next WebAgent part"}}
+}

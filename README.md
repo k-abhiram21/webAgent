@@ -155,3 +155,13 @@ Choose **Copy in parts…** in WebAgent to split the current preview, including 
 Click **Copy next** or press Ctrl+Enter in the dialog. Paste and send that part before copying another. Use the same conversation. **Re-copy last** restores a missed paste without moving forward. **Go to** resumes at a specific part. Changing the size restarts numbering, so start a new chat if you already sent some parts.
 
 The splitter prefers page, paragraph, line and word boundaries. It keeps source text intact. Short messages are copied unchanged. The headers ask the model to wait until the last part but can't guarantee that it will, or that the whole text fits its context.
+
+## Brave document queue on Linux
+
+1. Run `python3 docparse/bridge.py --install` from the checkout. Repeat after moving the repository. This registers a local Native Messaging host for the WebAgent extension ID in the current user's Brave Stable configuration.
+2. Open `brave://extensions`, enable Developer mode, and choose **Load unpacked**. Select the repository's **browser** directory. Pin WebAgent. Reload the extension after updating its files.
+3. In WebAgent select **Copy in parts…**, choose a size and click **Share with Brave**. Keep the dialog open. Sharing freezes that split and makes the queue available to the extension. One queue can be shared at a time.
+4. Click the WebAgent extension icon. Click **Connect** if you opened the panel before sharing. The panel starts at part 1 independently of the desktop cursor. Use **Go to** after reopening the panel.
+5. With the chat input focused, press **Ctrl+Shift+Y** once. Check the copied number, then paste and send. Wait until the chat is ready before repeating. Change the binding at `brave://extensions/shortcuts` if needed. **Copy next** and panel-local Ctrl+Enter are alternatives. **Re-copy last** keeps the next position. To avoid writing the clipboard, drag the preview using **Drag to chat** and advance manually after a successful drop.
+
+The extension requests side panel, Native Messaging and clipboard write permissions. It has no website access, reads no replies and does not send messages. The host serves individual parts from memory over a private runtime socket. Processes running under your Linux account can access the socket during sharing. Close the dialog or click **Stop sharing** to revoke access. The open panel checks for revocation every two seconds. Existing clipboard copies and clipboard history remain. To uninstall, remove the extension and its `org.webagent.queue.json` registration under `~/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts/`.

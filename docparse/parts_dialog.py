@@ -89,7 +89,37 @@ class PartsDialog(QDialog):
         QShortcut("Ctrl+Return", self, activated=self.next.click)
         QShortcut("Ctrl+Enter", self, activated=self.next.click)
         self.next.setToolTip("Copy the previewed part and advance (Ctrl+Enter)")
+        self.bridge = None
+        self.share = QPushButton("Share with Brave")
+        self.share.setCheckable(True)
+        self.share.toggled.connect(self.sharing)
+        self.finished.connect(lambda: self.share.setChecked(False))
+        row(self.share, QLabel("Keep this window open while sharing."))
         self.rebuild()
+
+    def sharing(self, enabled):
+        from .bridge import Queue
+
+        if enabled:
+            try:
+                self.bridge = Queue(self.parts)
+            except OSError as exc:
+                self.share.setChecked(False)
+                self.status.setText(
+                    f"Cannot share. Check for another active queue. {exc}"
+                )
+                return
+        elif self.bridge:
+            self.bridge.close()
+            self.bridge = None
+        self.share.setText("Stop sharing" if enabled else "Share with Brave")
+        self.size.setEnabled(not enabled)
+        self.profile.setEnabled(not enabled)
+        self.status.setText(
+            "Open the WebAgent extension in Brave. Browser progress is independent."
+            if enabled
+            else "Sharing stopped."
+        )
 
     def preset(self, index):
         if index == 0:

@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Linux local queue and Brave Native Messaging host. No document files on disk."""
+
+import fcntl
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import struct
+import sys
+import threading
+
+ORIGIN = "chrome-extension://aijonhbooacjcjbbeomkldngdljkajfh/"
+NAME = "org.webagent.queue"
+
+
+def endpoint():
+    root = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+    st = root.stat()
+    if st.st_uid != os.getuid() or st.st_mode & 0o077:
+        raise PermissionError("A private XDG_RUNTIME_DIR is required")
+    return str(root / "webagent-queue.sock")
+
+
+def encode(value):
+    return json.dumps(value, ensure_ascii=False).encode()
+
+
+class Queue:
+    def __init__(self, parts):
+        self.parts = tuple(parts)
+        self.id = secrets.token_hex(12)
+        self.path = Path(endpoint())
+        self.lock = self.path.with_suffix(".lock").open("a")
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.stop = threading.Event()
+        try:
+            fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if self.path.is_socket():
+                self.path.unlink()  # abandoned by a previous process
+            self.sock.bind(str(self.path))
+            self.sock.listen(4)
+            self.sock.settimeout(0.2)
+        except OSError:
+            self.sock.close()
+            self.lock.close()
+            raise
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+
+    def serve(self):
+        while not self.stop.is_set():
+            try:
+                client, _ = self.sock.accept()
+                with client:
+                    client.settimeout(0.5)
+                    data = client.makefile("rb").readline(512)
+                    req = json.loads(data)
+                    if req == {"ping": True}:
+                        client.sendall(encode(dict(id=self.id)))
+                        continue
+                    i = req.get("index") if isinstance(req, dict) else None
+                    if type(i) is not int or not 0 <= i < len(self.parts):
+                        continue
+                    client.sendall(
+                        encode(
+                            dict(
+                                id=self.id,
+                                total=len(self.parts),
+                                index=i,
+                                text=self.parts[i],
+                            )
+                        )
+                    )
+            except (ValueError, OSError):
+                continue
+
+    def close(self):
+        if self.stop.is_set():
+            return
+        self.stop.set()
+        self.thread.join()
+        self.sock.close()
+        self.path.unlink(missing_ok=True)
+        self.lock.close()
+        self.parts = ()
+
+
+def fetch(data):
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(2)
+        client.connect(endpoint())
+        client.sendall(data + b"\n")
+        return client.makefile("rb").read(1024 * 1024)
+
+
+def install():
+    root = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    folder = root / "BraveSoftware/Brave-Browser/NativeMessagingHosts"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / (NAME + ".json")
+    path.write_bytes(
+        encode(
+            dict(
+                name=NAME,
+                description="WebAgent document queue",
+                path=str(Path(__file__).resolve()),
+                type="stdio",
+                allowed_origins=[ORIGIN],
+            )
+        )
+    )
+    print(path)
+
+
+def main():
+    if sys.argv[1:] == ["--install"]:
+        install()
+        return
+    if sys.argv[1:2] != [ORIGIN]:
+        return
+    src = sys.stdin.buffer
+    while head := src.read(4):
+        size = struct.unpack("=I", head)[0]
+        if not 0 < size <= 256:
+            return
+        try:
+            reply = fetch(src.read(size))
+        except OSError:
+            reply = b""
+        reply = reply or b'{"error":"Open Copy in parts and enable Share with Brave."}'
+        sys.stdout.buffer.write(struct.pack("=I", len(reply)) + reply)
+        sys.stdout.buffer.flush()
+
+
+if __name__ == "__main__":
+    main()
