@@ -1,0 +1,65 @@
+const {test}=require("node:test");
+const assert=require("node:assert/strict");
+const vm=require("node:vm");
+const source=require("node:fs").readFileSync(require.resolve("../browser/reply.js"),"utf8");
+const xml='<opencode:tool name="read">\n{"path":"a"}\n</opencode:tool>';
+function fixture(gem=false) {
+  const location=new URL(gem?"https://gemini.google.com/app/abc":"https://chatgpt.com/c/abc");
+  const node=(innerText,user=false)=>({innerText,dataset:{messageAuthorRole:user?"user":"assistant"},
+    matches:()=>user,closest:()=>null,getClientRects:()=>[1],checkVisibility:()=>true,
+    querySelector:()=>null,querySelectorAll:()=>[]});
+  const answer=node("XML\n"+xml);
+  answer.querySelectorAll=()=>[node(xml)];
+  const turns=[node("my prompt",true),answer];
+  const doc={visibilityState:"visible",querySelectorAll:s=>s.startsWith("button")?[]:turns};
+  const storage={};
+  const localStorage={getItem:k=>storage[k],setItem:(k,v)=>storage[k]=v,removeItem:k=>delete storage[k]};
+  const api=vm.runInNewContext(source+"\n;({inspectChat,chatLink,replyStatus})",{
+    document:doc,location,URL,localStorage,setTimeout:fn=>{doc.change?.();fn();}
+  });
+  return {doc,answer,node,turns,...api,storage,read:(collect=true)=>api.inspectChat(location.href,"my prompt",collect)};
+}
+for(const gem of [false,true])test((gem?"Gemini":"ChatGPT")+" collects a stable matching answer only on request",async()=>{
+  const {read,doc,answer,turns,node}=fixture(gem);
+  assert.equal((await read(false)).text,undefined);
+  assert.equal((await read()).text,xml);
+  answer.innerText="All three passed.";
+  answer.querySelectorAll=()=>[];
+  assert.equal((await read()).text,answer.innerText);
+  doc.change=()=>answer.innerText+="!";
+  assert.equal((await read()).state,"generating");
+  turns[0].innerText="different";
+  assert.equal((await read()).state,"mismatch");
+  turns.push(node("my prompt",true));
+  assert.equal((await read()).state,"waiting");
+  doc.visibilityState="hidden";
+  assert.equal((await read()).state,"changed");
+});
+test("ChatGPT heading fallback with no author attributes",async()=>{
+  const {read,doc,turns,node}=fixture();
+  doc.querySelectorAll=s=>s==="h4"?turns.map((parentElement,i)=>Object.assign(node(i?"ChatGPT said:":"You said:"),{parentElement})):[];
+  assert.equal((await read()).text,xml);
+});
+test("generation, stalled responses and mixed XML never silently run",async()=>{
+  const {read,answer,doc,node,replyStatus}=fixture();
+  answer.innerText+="\nDo another thing";
+  assert.equal((await read()).state,"ambiguous");
+  doc.querySelectorAll=()=>[node("Stop")];
+  assert.equal((await read()).state,"generating");
+  assert.match(replyStatus("generating",90000),/missing step/);
+});
+test("links allow a fresh chat to acquire its ID, then refuse changed tabs and paths",()=>{
+  const {chatLink,storage}=fixture();
+  const item={session:"one",turn:"t",text:"private"};
+  const tab={id:12,url:"https://chatgpt.com/"};
+  chatLink.remember(item,tab);
+  tab.url+="c/abc";
+  assert.ok(chatLink.matches(chatLink.load(item),tab,"t"));
+  chatLink.remember(item,tab);
+  assert.equal(chatLink.matches(chatLink.load(item),{...tab,id:15},"t"),false);
+  assert.equal(chatLink.matches(chatLink.load(item),{...tab,url:tab.url+"x"},"t"),false);
+  assert.equal(chatLink.load({...item,session:"two"}),null);
+  assert.ok(!JSON.stringify(storage).includes("private"));
+  chatLink.forget(item);
+  assert.equal(chatLink.load(item),null);
+});

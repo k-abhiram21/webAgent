@@ -70,3 +70,37 @@ def test_terminal_cancel_and_submit(tmp_path, monkeypatch):
         assert q.status == "Answer received"
     finally:
         q.close()
+
+
+def test_launcher_limits_model_selection_to_relay(tmp_path, monkeypatch):
+    from docparse import terminal
+
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setattr("sys.argv", ["webagent-code", str(tmp_path)])
+    launched = []
+
+    class Finished:
+        returncode = 0
+
+        def __init__(self, cmd, cwd, env):
+            launched.append(json.loads(env["OPENCODE_CONFIG_CONTENT"]))
+
+        def poll(self):
+            return self.returncode
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+    monkeypatch.setattr(terminal.subprocess, "Popen", Finished)
+    assert terminal.main() == 0
+    assert launched == [
+        {
+            "model": "webagent/relay",
+            "default_agent": "webagent-code",
+            "enabled_providers": ["webagent"],
+        }
+    ]

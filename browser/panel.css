@@ -126,3 +126,5 @@ details p {margin:8px 0}
 #hint, #setup p { margin: 0; font-size: 13px; line-height: 1.55 }
 #setup code { display: block; padding: 12px; border-radius: 12px; background: var(--wash); overflow-wrap: anywhere; user-select: all }
 #expand { color: var(--accent); font-size: 13px }
+#watch, #binding {margin:0;font-size:13px;line-height:1.5;color:var(--accent)}
+#unlink {padding:6px 12px;min-height:34px;font-size:12px}

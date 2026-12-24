@@ -188,6 +188,13 @@ def main():
             WEBAGENT_ROOT=str(root),
             WEBAGENT_MODE="coding",
             OPENCODE_CONFIG=str(folder / "opencode.json"),
+            OPENCODE_CONFIG_CONTENT=json.dumps(
+                {
+                    "model": "webagent/relay",
+                    "default_agent": "webagent-code",
+                    "enabled_providers": ["webagent"],
+                }
+            ),
         )
         try:
             queue = RelayQueue(interactive=True)

@@ -80,6 +80,7 @@ function grouping() {
 }
 function draw() {
   showReceipt();
+  drawChat();
   const saved = part?.total && progress.seen.size;
   el("recovery").hidden = !saved || (part.relay && part.total === 1);
   el("resume").disabled = done;
@@ -107,7 +108,7 @@ function draw() {
   el("hint").hidden = !part?.interactive;
   el("hint").textContent = part?.summary ? "Paste the Markdown summary here. No tools can run." :
     grouping() ? "Check this group before sending it to OpenCode. You can send the combined results afterward." :
-    "Copy the entire code block from the chat, or its final answer. Paste it here. Nothing runs on paste.";
+    "Import or paste the reply to review it. Nothing runs until you confirm.";
   el("advance").hidden = true;
   for (const id of ["copy","retry","advance","drag","back","jump","go"])
     el(id).disabled = busy || !part || waiting;
@@ -214,9 +215,9 @@ function connect() {
     } else if (first.summary) {
       statusLine("Send the summary request where indicated. Return only the Markdown checkpoint. Tools are disabled.");
     } else if(first.interactive && !first.receipt) {
-      statusLine(/fresh/i.test(first.status) ? "Open a new ChatGPT or Gemini chat. Insert the prompt, send it there, then paste the reply below." : "Send this update in the same chat, then paste the reply below.");
+      statusLine(/fresh/i.test(first.status) ? "Open a new ChatGPT or Gemini chat. Insert the prompt, send it there, then import the reply below." : "Send this update in the same chat, then import the reply below.");
     } else if (first.relay && first.receipt) {
-      statusLine("Send the tool result to the same chat, then paste its next reply here.");
+      statusLine("Send the tool result to the same chat, then import the next reply.");
     } else statusLine(first.relay ? "Insert or copy the prompt, then send it in your web chat." : "Copy each part into the same chat, in order.");
   });
 }
@@ -242,7 +243,13 @@ function transfer({retry=false, drag=false, insert=false, deliberate=false} = {}
       return;
     }
     if (insert) {
-      const result = await insertDraft(item.text);
+      let target;
+      if (item.relay) {
+        try { target=await chatLink.active(item); }
+        catch(e) { return statusLine(e.message,"warn"); }
+      }
+      const result = await insertDraft(item.text,target);
+      if (result==="ok" && target) chatLink.remember(item,target);
       if (result !== "ok") return statusLine(draftErrors[result] || draftErrors.check, "warn");
     } else if (!drag && !writeClipboard(item.text)) {
       statusLine("Copy failed. Focus this panel and try again.");
@@ -258,7 +265,7 @@ function transfer({retry=false, drag=false, insert=false, deliberate=false} = {}
     statusLine(insert ? "Inserted "+number+" of "+item.total+". Check the draft and press Enter to send."
       : drag ? "Recorded drag of part "+number+"."
       : item.relay && item.total === 1
-        ? "Prompt copied. Send it in chat, then paste the reply below."
+        ? "Prompt copied. Send it in chat, then import the reply below."
         : "Copied "+number+" of "+item.total+". Paste and send it now.");
     await resume();
   }));
@@ -333,6 +340,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 document.addEventListener("keydown",e=>{
   if(e.target !== el("reply") && e.ctrlKey && e.key==="Enter"){e.preventDefault();copy();}
 });
+let checking=false, watchTurn, since;
 connect();
 
 // Drop a revoked preview even when the browser is idle. Never read the clipboard.
@@ -358,6 +366,7 @@ setInterval(async () => {
 }, 650);
 
 el("reply").oninput = event => {
+  drawChat();
   el("remaining").hidden = !grouping() || !!event.target.value;
   resetReview();
   stage();
@@ -456,3 +465,66 @@ el("repair").onclick = ()=>{
     "The reply could not be submitted. Resend only the complete XML code block with valid JSON, escaped newlines and quotes. Use project-relative paths, one change per file and at most ten independent calls. Run shell separately. Do not repeat any earlier successful actions.";
   statusLine(writeClipboard(correction)?"Paste this request into the same chat. Replace the old reply below with its correction.":"Copy failed. Check panel focus and try again.");
 };
+
+function drawChat() {
+  const enabled=part?.relay && part.total && !grouping();
+  const link=enabled && chatLink.load(part);
+  el("binding").hidden=!link;
+  el("provider").textContent=link ? (link.origin==="https://chatgpt.com"?"ChatGPT":"Gemini")+" tab linked" : "";
+  el("unlink").disabled=busy;
+  el("import").hidden=!enabled || !!el("reply").value;
+  el("import").disabled=busy;
+  if(watchTurn!==part?.turn || !enabled || el("reply").value) {
+    watchTurn=part?.turn;
+    since=Date.now();
+    el("watch").hidden=true;
+  }
+}
+
+el("unlink").onclick=()=>{
+  if(busy || !part) return;
+  chatLink.forget(part);
+  el("watch").hidden=true;
+  drawChat();
+  statusLine("Tab unlinked. Check the active conversation before inserting or importing.");
+};
+
+async function checkChat(collect) {
+  if(checking || busy || !part?.relay || !part.total || grouping() || el("reply").value) return;
+  const item=part;
+  const link=chatLink.load(item);
+  if(!collect && (!done || link?.turn!==item.turn || document.hidden)) return;
+  checking=true;
+  const valid=()=>part===item && !busy && !el("reply").value &&
+    JSON.stringify(chatLink.load(item))===JSON.stringify(link);
+  const show=message=>{
+    if(!valid()) return;
+    el("watch").hidden=false;
+    el("watch").textContent=message;
+  };
+  try {
+    if(collect) show("Checking the latest reply…");
+    const tab=await chatLink.active(item);
+    if(!valid()) return;
+    const [frame]=await chrome.scripting.executeScript({
+      target:{tabId:tab.id},func:inspectChat,args:[tab.url,item.text,collect]
+    });
+    const current=await chatLink.active(item);
+    if(!valid() || current.id!==tab.id || current.url!==tab.url) return;
+    const result=frame?.result;
+    if(!result) throw Error(draftErrors.access);
+    show(replyStatus(result.state,Date.now()-since));
+    if(!collect || result.state!=="ready" || !result.text) return;
+    if(result.text.length>el("reply").maxLength) return show(replyStates.large);
+    chatLink.remember(item,current);
+    resetReview();
+    el("reply").value=result.text;
+    drawChat();
+    stage();
+    await respond(false);
+  } catch(e) {
+    show(e.message.includes("linked conversation") ? e.message : draftErrors.access);
+  } finally { checking=false; }
+}
+el("import").onclick=()=>checkChat(true);
+setInterval(()=>checkChat(false),2500);

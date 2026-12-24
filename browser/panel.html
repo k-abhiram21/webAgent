@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>WebAgent</title>
 <link rel="stylesheet" href="panel.css">
-<script defer src="progress.js"></script><script defer src="draft.js"></script><script defer src="panel.js"></script>
+<script defer src="progress.js"></script><script defer src="draft.js"></script><script defer src="reply.js"></script><script defer src="panel.js"></script>
 </head>
 <body>
 <header>
@@ -34,6 +34,7 @@
   </section>
   <button class="primary" id="remaining" hidden></button>
   <button id="partial" hidden>Use current results only</button>
+  <div id="binding" class="row" hidden><span id="provider"></span><button id="unlink">Unlink</button></div>
   <section id="outgoing" class="card" hidden>
     <div class="row"><h2>Outgoing text</h2><button draggable="true" id="drag">Drag to chat ↗</button></div>
     <button id="expand" hidden></button>
@@ -47,6 +48,8 @@
   </section>
   <section id="relay" class="card" hidden>
     <div class="row"><h2><label for="reply">Chat reply</label></h2><span id="count"></span></div>
+    <p id="watch" role="status" hidden></p>
+    <button id="import" class="primary" hidden>Import latest reply</button>
     <p id="hint" hidden></p>
     <textarea id="reply" maxlength="60000" placeholder="Paste to review, or drop a reply here…"></textarea>
     <button id="review">Review reply</button>
@@ -55,7 +58,7 @@
     <button id="approve" hidden></button>
   </section>
   <details><summary>Shortcuts &amp; privacy</summary>
-    <p>Click the extension icon on ChatGPT or Gemini to enable insertion in that tab. Review the draft before sending. Paste a copied reply here to review it. Nothing runs on paste.</p>
+    <p>Click the extension icon on ChatGPT or Gemini to enable insertion in that tab. Review the draft before sending. After insertion, WebAgent checks the linked tab for reply status. Import reads the latest matching reply for review. You can also paste manually. Nothing runs on paste.</p>
     <p id="keys"></p>
     <p>You send each message in chat. Progress tracks insertions, copies and marked drags. Clipboard history may retain copies.</p>
   </details>

@@ -49,9 +49,10 @@ async function fillChatDraft(text, expectedURL) {
   return "check";
 }
 
-async function insertDraft(text) {
+async function insertDraft(text, target) {
   try {
     const [tab] = await chrome.tabs.query({active:true, currentWindow:true});
+    if (target && (tab?.id !== target.id || tab?.url !== target.url)) return "changed";
     if (!tab?.url || !["https://chatgpt.com","https://gemini.google.com"].includes(new URL(tab.url).origin)) return "access";
     const [frame] = await chrome.scripting.executeScript({
       target:{tabId:tab.id}, func:fillChatDraft, args:[text, tab.url]

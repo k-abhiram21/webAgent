@@ -164,22 +164,24 @@ The splitter prefers page, paragraph, line and word boundaries. It keeps source 
 4. Click the WebAgent extension icon. Click **Connect** if you opened the panel before sharing. The browser tracks progress independently of the desktop cursor. Reopening restores the first unrecorded part.
 5. With the chat input focused, press **Ctrl+Shift+Y** once. Check the copied number, then paste and send. Wait until the chat is ready before repeating. Change the binding at `brave://extensions/shortcuts` if needed. **Copy next** and panel-local Ctrl+Enter are alternatives. **Re-copy last** keeps the next position. To avoid writing the clipboard, drag the preview using **Drag to chat** and advance manually after a successful drop.
 
-### Direct ChatGPT and Gemini drafts in Brave 0.5
+### Direct ChatGPT and Gemini transfers in Brave
 
 Open https://chatgpt.com or https://gemini.google.com/app in Brave and click the WebAgent toolbar icon on that tab. Choose **Insert into chat** in the sidebar. For multipart prompts use **Insert part** for each ready draft. Check the text and press **Enter** yourself. If the draft is occupied, clear it or send it before continuing. If insertion cannot be verified, check for partial text before retrying or using **Copy**. Keep the intended conversation active.
 
-For relay replies, use the chat’s **Copy code** for XML or **Copy** for plain text and paste into **Chat reply**. Pasting starts review only. Check the arguments and confirm explicitly. Edits reset the review. Drag and drop works with manual review.
+For a relay, select **Import latest reply** when the answer is complete. Check the proposed operations and explicitly submit them. Import only fills the review form. Keep the same conversation open for subsequent tool results. After insertion, the panel checks the linked tab for visible generation controls and a matching prompt. After 90 seconds it suggests checking for a stall. A slow reply can still be working. If the tab changes, return to it or choose **Unlink** to change conversations. Unlink before starting a new chat after a checkpoint.
 
-The extension requests side panel, Native Messaging, clipboard write, activeTab and scripting permissions. Clicking the extension grants temporary tab access. Insertion targets only the active ChatGPT or Gemini draft, with no permanent site permissions, reply scraping or automatic sending. Copy and paste may use the system clipboard. Direct insertion uses the editor without touching the clipboard.
+The panel remembers up to 12 session links locally, including tab number, provider, conversation path and turn ID. No reply text is stored in the link. Status checks run on the foreground linked chat while the panel is waiting. Only an explicit import returns the answer text to the panel. The site may hide prompts, change its controls or format code differently. When automatic matching fails, use the chat’s **Copy code** for XML or **Copy** for plain text and paste into **Chat reply**. Pasting starts review only. Check the arguments and confirm explicitly. Edits reset the review. Drag and drop works with manual review.
+
+The extension requests side panel, Native Messaging, clipboard write, activeTab and scripting permissions. Clicking the extension grants temporary tab access. Insertion targets only the active ChatGPT or Gemini draft, with no permanent site permissions or automatic sending. Copy and paste may use the system clipboard. Direct insertion uses the editor without touching the clipboard.
 
 The host serves individual parts from memory over a private runtime socket. Processes running under your Linux account can access the socket during sharing. Close the dialog or click **Stop sharing** to revoke access. The open panel checks for revocation every two seconds. Existing clipboard copies and clipboard history remain. To uninstall, remove the extension and its `org.webagent.queue.json` registration under `~/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts/`.
 
 ## Native OpenCode terminal with Brave
 
-Run `uv sync` after updating, then reload WebAgent 0.9.0 at `brave://extensions`. Keep the existing Brave native host registration. Stop sharing any other queue first.
+Run `uv sync` after updating, then reload WebAgent 0.10.0 at `brave://extensions`. Keep the existing Brave native host registration. Stop sharing any other queue first.
 
 1. Run `.venv/bin/webagent-code /path/to/trusted/project` from this checkout. The optional `-p "task"` submits the initial prompt. Without it, type directly in the OpenCode terminal.
-2. Check that **Webagent-Code · Manual Relay** is selected. Keep this agent and model active. Connect the Brave side panel. Use one project, one active session and one web chat at a time. The desktop app can stay closed.
+2. Check that **Webagent-Code · Manual Relay** is selected. If another model appears, stop before entering your task. The launcher restricts provider selection to WebAgent, so an incompatible saved model may produce a model unavailable error. Select Manual Relay and the Webagent-Code agent in OpenCode. Keep this agent and model active. Connect the Brave side panel. Use one project, one active session and one web chat at a time. The desktop app can stay closed.
 3. Transfer the prompt, paste the model response into the sidebar and review all arguments. **Send to OpenCode** forwards validated calls. Reads and searches can run immediately. For changes and shell commands, inspect each native permission prompt and choose **Allow once** or **Reject**. Avoid **Always allow** if you want to review each file. A batch can partially succeed.
 4. Check the terminal and the outgoing results before sharing them. Return results to the same web chat until it gives a plain answer. Submit the answer and continue in the terminal. Exit OpenCode to close the queue. After interruption, check the working tree before retrying.
 
@@ -189,7 +191,7 @@ Tested with OpenCode 2.6.6. This launcher uses a private server and temporary co
 Try a read-only task first. For example, type `Find the tests for the progress tracker. Explain what they check. Leave files unchanged.` in OpenCode.
 
 1. Open a new ChatGPT or Gemini tab. Click the WebAgent extension icon on that tab. Check the outgoing preview for anything private. **Insert into chat** fills a draft. Review it and press Enter in the chat. If insertion fails, use **Copy prompt** and paste it yourself.
-2. Copy the whole reply code block and paste it into **Chat reply**. Check which files the model wants to read. **Send to OpenCode** runs those reads. For edits, review the highlighted differences in the terminal. For a command, read the entire command before allowing it.
+2. Select **Import latest reply**, or paste the whole code block into **Chat reply**. Check which files the model wants to read. **Send to OpenCode** runs those reads. For edits, review the highlighted differences in the terminal. For a command, read the entire command before allowing it.
 3. Check the receipt. A successful read means OpenCode retrieved the file. The model still needs the result. Check the preview, send the result in the same chat and repeat. For a plain answer, use **Submit final answer**. **Answer received** means you can type the next task in OpenCode.
 
 For a larger task, ask the model to find relevant files, read only needed lines, edit each file once and run the project's tests separately. Review changes with `git diff` before keeping them.
