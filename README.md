@@ -55,21 +55,24 @@ The report goes to stderr before text filtering. The vision supplement accepts a
 
 ## Optional local vision
 
-For a handwritten screenshot or diagram, add the image as usual and click **Read page with local vision**. For a PDF, enter a single page number first. The result opens as a separate item, so you can compare it with ordinary OCR and **View original**. Verify table alignment, arrows, numbers and equations before relying on a transcription.
+Smart keeps imports CPU-only. For selected pages and images, **Vision** defaults to GLM-OCR Q8 for text, pseudocode and equations. Choose **Gemma · diagrams** before opening **Quality report** to request a diagram description. Each model can supplement the same page once. **Read page with local vision** creates a separate result instead. Check diagrams and symbols against **View original**. No automatic fallback runs if a model fails.
 
-Install Ollama and a compatible local vision model separately. By default DocParse looks for `gemma4:e4b` in `~/.ollama/models`. To select another installed model or store, create `~/.config/docparse/vision.toml` (or use your XDG config directory):
+Install Ollama and the models you want separately. WebAgent never downloads weights. GLM uses the local Ollama chat endpoint with `Text Recognition:`, two host threads and GPU offload. Gemma uses its own transcription prompt. The default GLM search order is the WebAgent data directory (`~/.local/share/webagent/models` on Linux), the configured shared store, then `~/.ollama/models`. Gemma continues to use the shared store and legacy `model` setting. Optional overrides in `~/.config/docparse/vision.toml`:
 
 ```toml
-models = "/absolute/path/to/ollama/models"
-model = "gemma4:e4b"
+glm_models = "/absolute/path/to/store/containing/glm-ocr"
+gemma_models = "/absolute/path/to/store/containing/gemma"
+gemma_model = "gemma4:e4b"
 ```
 
 ```sh
 docparse screenshot.png --mode vision
-docparse notes.pdf --pages 4 --mode vision --private
+docparse notes.pdf --pages 4 --mode glm
+docparse notes.pdf --pages 4 --mode gemma --private
+docparse notes.pdf --vision-pages 4,8 --vision-engine gemma
 ```
 
-Vision runs only when selected, including explicit MCP requests with `mode="vision"` on `read_image` or `read_document`. Each uncached batch starts a temporary Ollama process on loopback with cloud access and pruning disabled. No persistent system service is needed. The first request can take a minute or more. Cache entries depend on the selected model name and prompt. Clear the cache after replacing a model under the same tag.
+The CLI and MCP accept `vision` or `glm` for GLM-OCR and `gemma` for the optional fallback. Select PDF pages explicitly. Each uncached batch starts a temporary Ollama process on loopback with cloud access and pruning disabled. Cache keys distinguish the model, model store and prompt. Clear the cache after replacing weights under the same tag.
 
 ## OpenCode V2
 

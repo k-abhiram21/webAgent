@@ -41,6 +41,8 @@ def main():
             "text",
             "ocr",
             "vision",
+            "glm",
+            "gemma",
         ],
         default="auto",
     )
@@ -53,6 +55,12 @@ def main():
     p.add_argument(
         "--vision-pages",
         help="Append local vision to selected Smart PDF pages, e.g. 3,95-97",
+    )
+    p.add_argument(
+        "--vision-engine",
+        choices=["glm", "gemma"],
+        default="glm",
+        help="Model for --vision-pages (default GLM-OCR)",
     )
     p.add_argument("--output", "-o", type=Path)
     for flag in ["copy", "private", "clear-cache", "gui", "merge", "mcp"]:
@@ -88,7 +96,11 @@ def main():
                     or not set(pages(a.vision_pages, max(available))) <= available
                 ):
                     p.error("Select vision pages within the requested PDF pages")
-                supplement(doc, extract(path, a.vision_pages, "vision", a.private))
+                supplement(
+                    doc,
+                    extract(path, a.vision_pages, a.vision_engine, a.private),
+                    a.vision_engine,
+                )
             if a.report:
                 print(report(doc), file=sys.stderr)
             docs.append(select(doc, query=a.search))

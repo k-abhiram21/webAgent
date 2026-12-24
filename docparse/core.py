@@ -256,6 +256,8 @@ def extract(path, spec="", mode="auto", private=False, progress=None):
         raise ValueError(f"Unsupported format: {ext}")
     if not path.is_file():
         raise ValueError(f"File missing: {path.name}")
+    if mode == "glm":
+        mode = "vision"
     if mode == "auto" and ext == "pdf":
         mode = "smart"
     if mode not in (
@@ -267,18 +269,21 @@ def extract(path, spec="", mode="auto", private=False, progress=None):
         "text",
         "advanced",
         "vision",
+        "gemma",
     ):
         raise ValueError("Unknown mode")
     vision_key = ""
-    if mode == "vision":
+    is_vision = mode in ("vision", "gemma")
+    if is_vision:
         from . import vision
 
         if ext not in IMAGES | {"pdf"}:
             raise ValueError("Vision supports images and PDF pages")
         if ext == "pdf" and not spec.strip():
             raise ValueError("Select PDF pages for vision with --pages")
-        root, name = vision.settings()
-        vision_key = f":{root}:{name}:{vision.PROMPT}:"
+        root, name = vision.settings("gemma") if mode == "gemma" else vision.settings()
+        prompt = vision.GLM_PROMPT if name == vision.GLM_MODEL else vision.PROMPT
+        vision_key = f":{root}:{name}:{prompt}:"
     if not private:
         with path.open("rb") as f:
             key = (
@@ -339,7 +344,7 @@ def extract(path, spec="", mode="auto", private=False, progress=None):
                         f"Page {i}",
                         lambda: (
                             visualize(vision.raster(doc[i - 1]))
-                            if mode == "vision"
+                            if is_vision
                             else pdf_page(doc[i - 1], mode)
                         ),
                     )
@@ -350,7 +355,7 @@ def extract(path, spec="", mode="auto", private=False, progress=None):
                     add(
                         i,
                         f"Image {i}",
-                        lambda: visualize(im) if mode == "vision" else ocr(im),
+                        lambda: visualize(im) if is_vision else ocr(im),
                     )
         else:
             raw = list(office(path, ext))

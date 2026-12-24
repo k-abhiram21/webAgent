@@ -4,6 +4,7 @@ import base64
 import io
 import json
 import os
+import signal
 import socket
 import subprocess
 import time
@@ -24,14 +25,38 @@ CONFIG = (
 )
 
 
-def settings():
+GLM_PROMPT = "Text Recognition:"
+GLM_MODEL = "glm-ocr:q8_0"
+
+
+def settings(engine="vision"):
     config = tomllib.loads(CONFIG.read_text()) if CONFIG.exists() else {}
-    root = Path(config.get("models", "~/.ollama/models")).expanduser()
-    name = config.get("model", "gemma4:e4b")
-    if not (root / "manifests").is_dir():
-        raise ValueError(
-            f"Set models in {CONFIG} to an installed Ollama model directory."
+    default = Path("~/.ollama/models").expanduser()
+    shared = Path(config.get("models", default)).expanduser()
+    if engine == "gemma":
+        root = Path(config.get("gemma_models", shared)).expanduser()
+        name = config.get("gemma_model", config.get("model", "gemma4:e4b"))
+    else:
+        local = (
+            Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local/share"))
+            / "webagent/models"
         )
+        name = GLM_MODEL
+        if "glm_models" in config:
+            root = Path(config["glm_models"]).expanduser()
+        else:
+            root = next(
+                (
+                    r
+                    for r in (local, shared, default)
+                    if (
+                        r / "manifests/registry.ollama.ai/library/glm-ocr/q8_0"
+                    ).is_file()
+                ),
+                shared,
+            )
+    if not (root / "manifests").is_dir():
+        raise ValueError(f"Local {name} missing. Check {CONFIG}.")
     return root, name
 
 
@@ -72,6 +97,7 @@ def local_server(root, name):
         proc = subprocess.Popen(
             ["ollama", "serve"],
             env=env,
+            start_new_session=True,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -96,12 +122,18 @@ def local_server(root, name):
             raise ValueError("Choose a locally installed vision model")
         yield port
     finally:
+        # Also clean up the inference worker if a request timed out.
         proc.terminate()
         try:
             proc.wait(timeout=8)
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait()
+        if os.name == "posix":
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
 
 
 def describe(port, name, image):
@@ -109,20 +141,18 @@ def describe(port, name, image):
     image.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
     data = io.BytesIO()
     image.save(data, "PNG")
-    reply = request(
-        port,
-        "/api/generate",
-        {
-            "model": name,
-            "stream": False,
-            "think": False,
-            "prompt": PROMPT,
-            "images": [base64.b64encode(data.getvalue()).decode()],
-            "options": {"temperature": 0, "num_ctx": 4096, "num_predict": 1500},
-        },
-        timeout=300,
-    )
-    text = reply.get("response", "").strip()
+    images = [base64.b64encode(data.getvalue()).decode()]
+    options = {"temperature": 0, "num_ctx": 4096, "num_predict": 1500}
+    body = {"model": name, "stream": False, "options": options}
+    if name == GLM_MODEL:
+        options.update(num_thread=2, num_gpu=99)
+        body["messages"] = [{"role": "user", "content": GLM_PROMPT, "images": images}]
+        reply = request(port, "/api/chat", body, timeout=300)
+        text = reply.get("message", {}).get("content", "").strip()
+    else:
+        body.update(think=False, prompt=PROMPT, images=images)
+        reply = request(port, "/api/generate", body, timeout=300)
+        text = reply.get("response", "").strip()
     if not text:
         raise ValueError("No transcription returned by local model")
     if reply.get("done_reason") == "length":

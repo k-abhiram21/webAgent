@@ -54,6 +54,8 @@ def parse_reply(request, text):
         "advanced",
         "ocr",
         "vision",
+        "glm",
+        "gemma",
     ):
         raise ValueError("Invalid offset or mode.")
     return {**result, "tool": m[1], "args": args}

@@ -132,6 +132,10 @@ class Window(QMainWindow):
         left.addWidget(self.merge)
         left.addWidget(button("Remove selected file", self.remove_selected))
         left.addWidget(button("Quality report…", self.quality_report))
+        self.engine = QComboBox()
+        self.engine.addItem("GLM-OCR · text & math", "vision")
+        self.engine.addItem("Gemma · diagrams", "gemma")
+        row(left, label("Vision"), self.engine)
         left.addWidget(button("Read page with local vision", self.vision))
 
         row(left, button("Clear list", self.clear), button("Clear cache", self.purge))
@@ -295,6 +299,7 @@ class Window(QMainWindow):
         if not any("quality" in part for part in doc["parts"]):
             return self.feedback.setText("Add a PDF in Smart mode for image analysis.")
         dialog = QDialog(self)
+        engine = self.engine.currentData()
         dialog.setWindowTitle("Extraction quality · " + doc["source"])
         dialog.resize(710, 540)
         layout = QVBoxLayout(dialog)
@@ -303,14 +308,14 @@ class Window(QMainWindow):
         layout.addWidget(text, 1)
         layout.addWidget(
             QLabel(
-                "Append local AI transcriptions to selected pages. This can take minutes."
+                f"Append {self.engine.currentText()} to selected pages. This can take minutes."
             )
         )
         spec = QLineEdit()
         spec.setPlaceholderText("Page numbers, e.g. 3, 95-97")
         selection = QHBoxLayout()
         selection.addWidget(spec, 1)
-        priority = priority_pages(doc)
+        priority = priority_pages(doc, engine)
         if priority:
             fill = QPushButton(f"Select {len(priority)} priority pages")
             fill.clicked.connect(lambda: spec.setText(",".join(priority)))
@@ -325,7 +330,9 @@ class Window(QMainWindow):
                     raise ValueError("Enter pages to process.")
                 ids = pages(spec.text(), len(doc["parts"]))
                 ids = [
-                    str(n) for n in ids if not doc["parts"][n - 1].get("vision_added")
+                    str(n)
+                    for n in ids
+                    if engine not in doc["parts"][n - 1].get("vision_engines", [])
                 ]
                 if not ids:
                     raise ValueError("Vision already added for these pages.")
@@ -335,7 +342,7 @@ class Window(QMainWindow):
             dialog.accept()
             path = Path(self.list.item(i).toolTip())
             self.queue.append(
-                (path, "vision", self.private.isChecked(), ",".join(ids), i)
+                (path, engine, self.private.isChecked(), ",".join(ids), i)
             )
             self.start_next()
 
@@ -358,7 +365,9 @@ class Window(QMainWindow):
                 "Uncheck Include all files and enter one page number for vision."
             )
         n = parts[int(spec) - 1]["number"]
-        self.queue.append((p, "vision", self.private.isChecked(), str(n)))
+        self.queue.append(
+            (p, self.engine.currentData(), self.private.isChecked(), str(n))
+        )
         if self.worker is None:
             self.start_next()
 
@@ -402,7 +411,7 @@ class Window(QMainWindow):
         self.feedback.setText(
             (
                 "Local vision · "
-                if self.worker and self.worker.args[1] == "vision"
+                if self.worker and self.worker.args[1] in ("vision", "gemma")
                 else ""
             )
             + f"Reading {msg} · {len(self.queue)} queued"
@@ -410,13 +419,14 @@ class Window(QMainWindow):
 
     def accept_doc(self, d):
         if self.worker.target is not None:
-            supplement(self.docs[self.worker.target], d)
+            supplement(self.docs[self.worker.target], d, self.worker.args[1])
             self.feedback.setText("Local vision added. Verify against original.")
             return
         i = self.list.count()
         self.docs[i] = d
-        is_vision = self.worker.args[1] == "vision"
-        title = f"Vision · {d['parts'][0]['label']} · " if is_vision else ""
+        is_vision = self.worker.args[1] in ("vision", "gemma")
+        model = "Gemma" if self.worker.args[1] == "gemma" else "GLM-OCR"
+        title = f"{model} · {d['parts'][0]['label']} · " if is_vision else ""
         self.list.addItem(title + d["source"])
         if is_vision:
             self.search.clear()

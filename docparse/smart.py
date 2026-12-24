@@ -93,12 +93,12 @@ def analyze(page, native, low, ocr):
     return "\n\n".join(s for _, _, s in sorted(blocks)), "text + OCR", quality
 
 
-def priority_pages(doc):
+def priority_pages(doc, engine="vision"):
     """Page numbers for manual review. Never automatically run inference."""
     return [
         str(p["number"])
         for p in doc["parts"]
-        if not p.get("vision_added")
+        if engine not in p.get("vision_engines", [])
         and any(
             token in issue
             for issue in p.get("quality", {}).get("flags", [])
@@ -122,8 +122,14 @@ def report(doc):
         read += q.get("read", 0)
         visual += bool(q.get("images"))
         issues = list(q.get("flags", []))
-        if p.get("vision_added"):
-            issues.insert(0, "Vision added")
+        if p.get("vision_engines"):
+            issues.insert(
+                0,
+                "Added "
+                + ", ".join(
+                    "Gemma" if e == "gemma" else "GLM-OCR" for e in p["vision_engines"]
+                ),
+            )
         if not p["text"] and not issues:
             issues.append("No readable text")
         if q.get("images") or issues:
@@ -150,15 +156,17 @@ def report(doc):
     )
 
 
-def supplement(doc, result):
+def supplement(doc, result, engine="vision"):
     """Keep OCR and native text intact when adding a model transcription."""
+    if engine == "glm":
+        engine = "vision"
     by_number = {p["number"]: p for p in result["parts"]}
     for part in doc["parts"]:
         if part["number"] in by_number:
             extra = by_number[part["number"]]
-            if part.get("vision_added"):
+            if engine in part.get("vision_engines", []):
                 continue
-            part["vision_added"] = True
+            part.setdefault("vision_engines", []).append(engine)
             part["text"] = (
                 part["text"] + "\n\n[" + extra["method"] + "]\n" + extra["text"]
             )
