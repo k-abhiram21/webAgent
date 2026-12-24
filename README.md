@@ -129,7 +129,7 @@ Run `webagent-relay` or `uv run webagent-relay` with the OpenCode v2 CLI install
 3. Drag selected response text into the lower box, or copy it and use **Alt+V** in the panel. Review the text and press **Ctrl+Enter**. A tool request must be a single DocParse block with valid JSON. A normal answer ends the turn.
 4. When the panel displays **Continue same chat**, transfer the new excerpt to that same chat. Ask follow-ups in the top field. Use **New chat** and a fresh browser conversation together to reset.
 
-Shortcuts are window-local. Dragging uses Qt text transfer, so the panel doesn't need to use the regular clipboard for it. Browser support varies. Normal clipboard actions use the shared system clipboard and may appear in clipboard history. Selecting text may also update the primary selection. No clipboard watcher runs. Nothing reads the web page or submits a reply automatically.
+Shortcuts are window-local. Dragging uses Qt text transfer, so the panel doesn't need to use the regular clipboard for it. Browser support varies. Normal clipboard actions use the shared system clipboard and may appear in clipboard history. Selecting text may also update the primary selection. No clipboard watcher runs. The desktop app does not inspect pages. The optional Brave draft action is described below.
 
 Each panel launches OpenCode with a temporary local provider configuration and its own private directory. In study mode the provider sends only the six DocParse tools to the study prompt. The panel checks the pending request ID and restricts replies to a single approved document operation or plain text. It cannot authenticate which browser tab supplied manually transferred text. Review paths and contents before approving or sharing them. Vision can take a minute.
 
@@ -164,7 +164,15 @@ The splitter prefers page, paragraph, line and word boundaries. It keeps source 
 4. Click the WebAgent extension icon. Click **Connect** if you opened the panel before sharing. The browser tracks progress independently of the desktop cursor. Reopening restores the first unrecorded part.
 5. With the chat input focused, press **Ctrl+Shift+Y** once. Check the copied number, then paste and send. Wait until the chat is ready before repeating. Change the binding at `brave://extensions/shortcuts` if needed. **Copy next** and panel-local Ctrl+Enter are alternatives. **Re-copy last** keeps the next position. To avoid writing the clipboard, drag the preview using **Drag to chat** and advance manually after a successful drop.
 
-The extension requests side panel, Native Messaging and clipboard write permissions. It has no website access, reads no replies and does not send messages. The host serves individual parts from memory over a private runtime socket. Processes running under your Linux account can access the socket during sharing. Close the dialog or click **Stop sharing** to revoke access. The open panel checks for revocation every two seconds. Existing clipboard copies and clipboard history remain. To uninstall, remove the extension and its `org.webagent.queue.json` registration under `~/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts/`.
+### Direct ChatGPT drafts in Brave 0.5
+
+Open https://chatgpt.com in Brave and click the WebAgent toolbar icon on that tab. Choose **Insert into ChatGPT** in the sidebar. For multipart prompts use **Insert part** for each ready draft. Check the text and press **Enter** yourself. If the draft is occupied, clear it or send it before continuing. If insertion cannot be verified, check for partial text before retrying or using **Copy**. Keep the intended conversation active.
+
+For relay replies, use ChatGPT’s **Copy code** for XML or **Copy** for plain text and paste into **Chat reply**. Pasting starts review only. Check the arguments and confirm explicitly. Edits reset the review. Drag and drop works with manual review.
+
+The extension requests side panel, Native Messaging, clipboard write, activeTab and scripting permissions. Clicking the extension grants temporary tab access. Insertion targets only the active ChatGPT draft, with no permanent site permissions, reply scraping or automatic sending. Copy and paste may use the system clipboard. Direct insertion uses the editor without touching the clipboard.
+
+The host serves individual parts from memory over a private runtime socket. Processes running under your Linux account can access the socket during sharing. Close the dialog or click **Stop sharing** to revoke access. The open panel checks for revocation every two seconds. Existing clipboard copies and clipboard history remain. To uninstall, remove the extension and its `org.webagent.queue.json` registration under `~/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts/`.
 
 ## Coding mode in the desktop and Brave relay
 
@@ -184,13 +192,13 @@ Reload WebAgent at `brave://extensions` after updating the checkout, then restar
 3. Paste the response into **Reply from web chat** and click **Review reply**. Inspect the exact tool name and arguments, especially paths. Edit to invalidate the review. Choose **Approve and run tool** only for a call you intend to run, or **Submit final answer** for a normal response. Each review accepts up to 60,000 characters.
 4. OpenCode runs approved calls through the six DocParse tools. The next outgoing prompt appears automatically. Send it to the same web conversation. Start follow-up questions from the desktop.
 
-Sharing covers this relay session, including future questions, until you uncheck sharing, start a new chat, or close WebAgent. One reviewed reply can be pending per turn. Other processes under your Linux account can access this local socket during sharing, including submitting replies. Use it only in a trusted session. The extension has no page access and never reads your clipboard or sends a chat message.
+Sharing covers this relay session, including future questions, until you uncheck sharing, start a new chat, or close WebAgent. One reviewed reply can be pending per turn. Other processes under your Linux account can access this local socket during sharing, including submitting replies. Use it only in a trusted session. The extension never monitors your clipboard or sends a chat message.
 
 ## Recovery and duplicate checks (Brave 0.3)
 
-After an interruption, reopen the extension. If WebAgent also closed, recreate the exact message with the same split and share again, then click **Connect**. A change to any text or boundary gives the queue a new fingerprint. Check the last part in the chat before continuing. The browser records successful clipboard writes and manually marked drags. It cannot verify whether a paste was sent or received.
+After an interruption, reopen the extension. If WebAgent also closed, recreate the exact message with the same split and share again, then click **Connect**. A change to any text or boundary gives the queue a new fingerprint. Check the last part in the chat before continuing. The browser records verified draft insertions, successful clipboard writes and manually marked drags. It cannot verify whether a paste was sent or received.
 
-- **Resume** finds the first missing part even after an out-of-order copy. **Re-copy last** retries the last normal copy without moving progress. For another recorded part use **Go to** and deliberately click **Re-copy part**. The keyboard shortcut blocks recorded parts.
+- **Resume** finds the first missing part even after an out-of-order copy. **Re-copy last** retries the last copy or insertion without moving progress. For another recorded part use **Go to** and deliberately click **Re-copy part**. The keyboard shortcut blocks recorded parts.
 - **Start over** clears the current checkpoint after confirmation. Use this when sending the same message in a fresh conversation.
-- The extension keeps metadata for up to 12 queues in local extension storage. It saves fingerprints, counts, recorded indices, the last copied index and an update time. No document text, chat replies or approvals are saved there.
+- The extension keeps metadata for up to 12 queues in local extension storage. It saves fingerprints, counts, recorded indices, the last copied or inserted index and an update time. No document text, chat replies or approvals are saved there.
 - Study Relay progress is specific to a pending OpenCode request. Reopening the sidebar can resume its outgoing parts. A desktop restart ends the live request. Identical replies or tool calls within a shared session require another confirmation. A replayed approval token cannot run a tool twice.

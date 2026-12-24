@@ -109,6 +109,8 @@ function draw() {
   if (relay && part.total === 1) el("part").textContent = part.status;
   if (relay && part.total > 1) el("mode").textContent = mode+" · "+part.status;
   el("drag").disabled = busy || progress.seen.has(part.index);
+  el("insert").disabled = busy || done || progress.seen.has(part.index);
+  el("insert").textContent = part.total === 1 ? "Insert into ChatGPT" : "Insert part "+n+" into ChatGPT";
   el("bar").max = part.total;
   el("bar").value = progress.seen.size;
   el("meta").textContent = part.text.length.toLocaleString()+" UTF-16 units · "+(done?"Recorded":"Ready to transfer");
@@ -167,9 +169,9 @@ function connect() {
     syncProgress();
     if (part.total && progress.seen.size) {
       await resume();
-      const note = last == null ? "" : " Last copied: "+(last+1)+".";
+      const note = last == null ? "" : " Last transfer: "+(last+1)+".";
       statusLine("Restored "+progress.seen.size+" of "+part.total+"."+note+" Check the chat before continuing.");
-    } else statusLine(first.relay ? "Copy the prompt, then paste and send it in your web chat." : "Copy each part into the same chat, in order.");
+    } else statusLine(first.relay ? "Insert or copy the prompt, then send it in your web chat." : "Copy each part into the same chat, in order.");
   });
 }
 function writeClipboard(text) {
@@ -181,9 +183,9 @@ function writeClipboard(text) {
   try { return document.execCommand("copy"); }
   finally { field.remove(); }
 }
-function transfer({retry=false, drag=false, deliberate=false} = {}) {
+function transfer({retry=false, drag=false, insert=false, deliberate=false} = {}) {
   if (!part?.total || (retry && last == null) || (done && !retry && !deliberate)) return;
-  if (!busy) statusLine(drag ? "Recording drag…" : "Copying… Wait for confirmation.", "working");
+  if (!busy) statusLine(insert ? "Inserting into ChatGPT…" : drag ? "Recording drag…" : "Copying… Wait for confirmation.", "working");
   return run(() => navigator.locks.request("webagent-transfer", async () => {
     const item = await get(retry ? last : part.index);
     syncProgress();
@@ -192,7 +194,10 @@ function transfer({retry=false, drag=false, deliberate=false} = {}) {
       statusLine("Duplicate blocked. Part "+number+" was already recorded. Use Re-copy or Resume.");
       return;
     }
-    if (!drag && !writeClipboard(item.text)) {
+    if (insert) {
+      const result = await insertDraft(item.text);
+      if (result !== "ok") return statusLine(draftErrors[result] || draftErrors.check, "warn");
+    } else if (!drag && !writeClipboard(item.text)) {
       statusLine("Copy failed. Focus this panel and try again.");
       return;
     }
@@ -203,7 +208,8 @@ function transfer({retry=false, drag=false, deliberate=false} = {}) {
     if (!drag) progress.last = item.index;
     progress.seen.add(item.index);
     checkpoints.save(part, progress);
-    statusLine(drag ? "Recorded drag of part "+number+"."
+    statusLine(insert ? "Inserted "+number+" of "+item.total+". Check the draft and press Enter to send."
+      : drag ? "Recorded drag of part "+number+"."
       : item.relay && item.total === 1
         ? "Prompt copied. Send it in chat, then paste the reply below."
         : "Copied "+number+" of "+item.total+". Paste and send it now.");
@@ -241,6 +247,7 @@ el("connect").onclick = el("reconnect").onclick = connect;
 el("jump").onkeydown = event => {
   if (event.key === "Enter" && !event.ctrlKey) el("go").click();
 };
+el("insert").onclick = () => transfer({insert:true});
 el("copy").onclick = () => {
   if (done && part.total === 1) return transfer({deliberate:true});
   return transfer({deliberate:progress.seen.has(part.index)});
@@ -298,9 +305,15 @@ setInterval(async () => {
   }
 }, 650);
 
-el("reply").oninput = () => {
+el("reply").oninput = event => {
   resetReview();
   stage();
+  if (event.inputType === "insertFromPaste" && el("reply").value.trim()) {
+    if (el("reply").value.length >= el("reply").maxLength) {
+      return statusLine("Reply at size limit. Check for truncation before reviewing.", "warn");
+    }
+    return respond(false);
+  }
   statusLine(el("reply").value.trim() ? "Reply entered. Review before submitting." : "Paste the response from your chat.");
 };
 async function respond(approve) {
