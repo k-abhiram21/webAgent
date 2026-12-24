@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from .chunks import units
-from .coding import MUTATIONS, preview
+from .coding import MUTATIONS, review_details
 from .core import FORMATS
 from .exchange import command, parse_reply, setup, submit
 from .picker import choose_files, choose_folder, configured_root
@@ -226,7 +226,10 @@ class Panel(QWidget):
             try:
                 self.bridge = RelayQueue()
                 self.bridge.coding = self.coding.isChecked()
-                self.bridge.receipt = (self.receipt.text(), self.receipt_failed)
+                self.bridge.receipt = (
+                    self.receipt.toolTip() or self.receipt.text(),
+                    self.receipt_failed,
+                )
             except OSError as exc:
                 self.share.setChecked(False)
                 self.note.setText(f"Close any other shared queue before sharing. {exc}")
@@ -266,15 +269,22 @@ class Panel(QWidget):
 
     def update_receipt(self, message="", failed=False, *, file=False):
         if not message:
+            self.batch_total = 0
+            self.batch_results = []
             self.file_result = ""
         elif file and not failed:
             self.file_result = message
         lines = list(dict.fromkeys(filter(None, [self.file_result, message])))
-        self.receipt.setText("\n".join(lines))
+        full = "\n".join(lines)
+        visible = full.splitlines()
+        self.receipt.setToolTip(full if len(visible) > 5 else "")
+        if len(visible) > 5:
+            visible = [visible[0], "… Hover for all results …", *visible[-3:]]
+        self.receipt.setText("\n".join(visible))
         self.receipt.setVisible(bool(lines))
         self.receipt_failed = failed
         if self.bridge:
-            self.bridge.receipt = (self.receipt.text(), failed)
+            self.bridge.receipt = (full, failed)
 
     def reset(self):
         self.update_receipt()
@@ -559,7 +569,12 @@ class Panel(QWidget):
             result = parse_reply(self.req, self.reply.toPlainText())
         except (ValueError, OSError, RecursionError) as e:
             return self.note.setText(str(e))
-        if "tool" in result:
+        if "calls" in result:
+            self.note.setText(
+                f"Review {len(result['calls'])} parallel calls before running."
+            )
+            self.send.setText("Review batch  Ctrl+Enter")
+        elif "tool" in result:
             self.note.setText(
                 "Review local call · "
                 + result["tool"]
@@ -572,8 +587,8 @@ class Panel(QWidget):
         self.send.setEnabled(True)
 
     def confirm_tool(self, parsed):
-        name = parsed["tool"]
-        details = preview(self.root, name, parsed["args"])
+        name = f"{len(parsed['calls'])} calls" if "calls" in parsed else parsed["tool"]
+        details = review_details(self.root, parsed)
         dialog = QDialog(self)
         dialog.setWindowTitle("Approve OpenCode " + name)
         dialog.resize(740, 540)
@@ -581,7 +596,7 @@ class Panel(QWidget):
         title = QLabel()
         title.setTextFormat(Qt.TextFormat.PlainText)
         title.setText(
-            f"{name} in {self.root}" + ("\n" + parsed["args"].get("path", ""))
+            f"{name} in {self.root}" + ("\n" + parsed.get("args", {}).get("path", ""))
         )
         title.setWordWrap(True)
         layout.addWidget(title)
@@ -600,7 +615,7 @@ class Panel(QWidget):
         layout.addWidget(buttons)
         accepted = dialog.exec() == QDialog.DialogCode.Accepted
         dialog.deleteLater()
-        return accepted and details == preview(self.root, name, parsed["args"])
+        return accepted and details == review_details(self.root, parsed)
 
     def send_reply(self, approved=None):
         if not self.req or (approved is None and not self.send.isEnabled()):
@@ -609,7 +624,7 @@ class Panel(QWidget):
             text = approved if approved is not None else self.reply.toPlainText()
             request = self.req
             parsed = parse_reply(request, text)
-            if parsed.get("tool") in MUTATIONS:
+            if "calls" in parsed or parsed.get("tool") in MUTATIONS:
                 self.timer.stop()
                 if self.bridge:
                     self.bridge.publish(None, "Confirm on desktop")
@@ -630,8 +645,14 @@ class Panel(QWidget):
             if self.bridge:
                 self.bridge.publish(self.req, "Submission failed. Check WebAgent.")
             return self.note.setText(str(e))
+        if any(c["tool"] in MUTATIONS for c in parsed.get("calls", [])):
+            self.file_result = ""
+        self.batch_total = len(parsed.get("calls", []))
+        self.batch_results = []
         message = (
-            "Running " + parsed["tool"] + "…"
+            f"Running {self.batch_total} parallel calls…"
+            if self.batch_total
+            else "Running " + parsed["tool"] + "…"
             if "tool" in parsed
             else "Submitting final answer…"
         )
@@ -652,7 +673,20 @@ class Panel(QWidget):
                 continue
             if e.get("type") == "tool_use":
                 result = tool_receipt(e["part"])
-                if result:
+                if result and self.batch_total:
+                    self.batch_results.append(result)
+                    total = len(self.batch_results)
+                    summary = f"{total}/{self.batch_total} calls finished"
+                    lines = [summary] + [msg for msg, _ in self.batch_results]
+                    self.update_receipt(
+                        "\n".join(lines),
+                        any(failed for _, failed in self.batch_results),
+                        file=any(
+                            msg.startswith(("File written", "File edited"))
+                            for msg, _ in self.batch_results
+                        ),
+                    )
+                elif result:
                     self.update_receipt(
                         *result, file=e["part"].get("tool") in {"write", "edit"}
                     )

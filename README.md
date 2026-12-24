@@ -185,6 +185,20 @@ The host serves individual parts from memory over a private runtime socket. Proc
 
 If a web chat shows image previews instead of an XML block, ask it to resend the same request as fenced XML with SVG angle brackets escaped inside JSON strings using \u003c. The relay decodes JSON escapes before review. Check the file confirmation before retrying a write.
 
+### Multi-tool replies (Coding mode)
+
+For independent work, paste one fenced XML block with a JSON array. For example,
+
+```xml
+<opencode:tools>
+[{"tool":"read","args":{"path":"package.json"}},{"tool":"glob","args":{"pattern":"src/**/*"}}]
+</opencode:tools>
+```
+
+Each batch takes 1–10 read/search calls or 1–10 changes to distinct files. All calls are validated before review. Open **Review on desktop** to inspect the full list and proposed diffs. Approval covers the entire group. To change it, cancel and revise the reply, then review again. Shell commands always use the single-tool format. Wait for write results before building or testing.
+
+OpenCode starts sibling calls concurrently. The relay shows progress and returns their results together. A batch is not a transaction. If one call fails, check which files were already saved before retrying. Long replies must fit the sidebar’s 60,000-character limit. Split larger changes across turns.
+
 Use a trusted checkout. OpenCode runs in that directory and can load project configuration. This is not a sandbox. An approved shell command runs as your user, may access files outside the project and can continue after a timeout. Review file paths and secrets before copying anything. File tools require relative paths and reject explicit symlinks. Edits need exact matches and review of existing UTF-8 files is limited to 1 MB. Approval previews cannot prevent concurrent changes by other processes. The sidebar accepts up to 60,000 characters per reply. Start a new session to switch back to DocParse.
 
 ## Study Relay in the Brave sidebar

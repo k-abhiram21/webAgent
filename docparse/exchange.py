@@ -6,7 +6,7 @@ import re
 import sys
 from pathlib import Path
 
-from .coding import NATIVE, validate
+from .coding import NATIVE, validate, validate_batch
 
 TOOLS = {
     "list_documents": (set(), {"query": str}),
@@ -30,7 +30,13 @@ def parse_reply(request, text):
     if "<opencode:" not in text.lower() and "</opencode:" not in text.lower():
         return {**result, "text": text}
     fenced = re.fullmatch(r"```(?:xml|html|text|json)?\s*\n(.*?)\n```", text, re.DOTALL)
-    m = BLOCK.fullmatch(fenced[1].strip() if fenced else text)
+    body = fenced[1].strip() if fenced else text
+    batch = re.fullmatch(r"<opencode:tools>(.*?)</opencode:tools>", body, re.DOTALL)
+    if batch and request.get("project"):
+        calls = json.loads(batch[1])
+        validate_batch(request, calls)
+        return {**result, "calls": calls}
+    m = BLOCK.fullmatch(body)
     if request.get("project"):
         if not m or m[1] not in NATIVE or m[1] not in request["tools"]:
             raise ValueError("Expected one available OpenCode coding tool block.")

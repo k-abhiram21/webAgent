@@ -77,8 +77,8 @@ class RelayQueue(Queue):
                 return {
                     "token": token,
                     "duplicate": signature in self.previous,
-                    "tool": data.get("tool"),
-                    "args": data.get("args"),
+                    "tool": "batch" if "calls" in data else data.get("tool"),
+                    "args": data.get("calls", data.get("args")),
                 }
             if (
                 req.get("action") == "approve"

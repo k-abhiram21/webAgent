@@ -120,3 +120,49 @@ def preview(root, name, args):
         + "\n\nExact arguments\n"
         + json.dumps(args, ensure_ascii=True, indent=2)
     )
+
+
+def validate_batch(request, calls):
+    """OpenCode schedules siblings concurrently. Only independent work may share a step."""
+    if not isinstance(calls, list) or not 1 <= len(calls) <= 10:
+        raise ValueError("Use 1–10 independent calls per batch.")
+    targets = []
+    for i, call in enumerate(calls, 1):
+        if not isinstance(call, dict) or set(call) != {"tool", "args"}:
+            raise ValueError(f"Call {i} needs tool and args.")
+        name, args = call["tool"], call["args"]
+        if (
+            not isinstance(name, str)
+            or name not in NATIVE
+            or name not in request["tools"]
+        ):
+            raise ValueError(f"Unavailable tool in call {i}.")
+        if name == "shell":
+            raise ValueError("Send shell as a separate single tool request.")
+        validate(request["project"], name, args)
+        if name in MUTATIONS:
+            dest = Path(args["path"])
+            if any(
+                dest == other or dest in other.parents or other in dest.parents
+                for other in targets
+            ):
+                raise ValueError("Conflicting file targets. Use separate turns.")
+            targets.append(dest)
+    if targets and len(targets) != len(calls):
+        raise ValueError("Separate file changes from reads and searches.")
+
+
+def review_details(root, parsed):
+    if "calls" not in parsed:
+        return preview(root, parsed["tool"], parsed["args"])
+    calls = parsed["calls"]
+    lines = ["Independent calls run concurrently. Some can succeed if others fail."]
+    for i, call in enumerate(calls, 1):
+        name, args = call["tool"], call["args"]
+        details = (
+            preview(root, name, args)
+            if name in MUTATIONS
+            else json.dumps(args, ensure_ascii=True)
+        )
+        lines.append(f"{i}/{len(calls)}  {name}  {args.get('path', '')}\n{details}")
+    return "\n\n".join(lines)

@@ -87,11 +87,36 @@ def test_native(tmp_path, monkeypatch):
         p.ask.click()
         wait(lambda: p.req)
         assert set(p.req["tools"]) == set(NATIVE), p.req
+        writes = batch(
+            ("write", {"path": "alpha.md", "content": "first marker"}),
+            ("write", {"path": "beta.md", "content": "second marker"}),
+        )
+        respond(writes, False)
+        assert not list(tmp_path.glob("*.md"))
+        respond(writes, True)
+        assert (
+            p.req["continuation"] and p.req["prompt"].count("Tool result (write,") == 2
+        )
+        assert (
+            "2/2" in p.receipt.text()
+            and "alpha.md" in p.receipt.text()
+            and "beta.md" in p.receipt.text()
+        )
+        respond(
+            batch(("read", {"path": "alpha.md"}), ("read", {"path": "beta.md"})), True
+        )
+        assert all(m in p.req["prompt"] for m in ("first marker", "second marker"))
+        respond(
+            batch(("read", {"path": "alpha.md"}), ("read", {"path": "missing.md"})),
+            True,
+        )
+        assert "first marker" in p.req["prompt"] and "missing.md" in p.req["prompt"]
+        assert p.receipt_failed and "2/2" in p.receipt.text(), p.receipt.text()
         file = tmp_path / "sample.txt"
         write = block("write", path=file.name, content="hello")
         respond(write, False)
         assert not file.exists()
-        assert not p.receipt.text()
+        assert "sample.txt" not in p.receipt.text()
         respond(write, True)
         assert file.read_text() == "hello"
         assert "File written · sample.txt" in p.receipt.text()
@@ -137,3 +162,69 @@ def test_svg_escape():
         "<svg></svg>", r"\u003csvg>\u003c/svg>"
     )
     assert parse_reply(request, xml)["args"]["content"] == "<svg></svg>"
+
+
+def batch(*calls):
+    return (
+        "<opencode:tools>"
+        + json.dumps([{"tool": name, "args": args} for name, args in calls])
+        + "</opencode:tools>"
+    )
+
+
+def test_batch_guards(tmp_path):
+    req = {"id": "t", "tools": list(NATIVE), "prompt": "test", "project": str(tmp_path)}
+    write = ("write", {"path": "a", "content": "hi"})
+    read = ("read", {"path": "a"})
+    for bad in [
+        batch(),
+        batch(*[read] * 11),
+        batch(write, read),
+        batch(write, write),
+        batch(write, ("write", {"path": "a/b", "content": "two"})),
+        batch(write, ("write", {"path": "../bad", "content": "two"})),
+        batch(("shell", {"command": "pwd"})),
+        batch(("bad", {})),
+        batch(read) + batch(read),
+    ]:
+        with pytest.raises(ValueError):
+            parse_reply(req, bad)
+    assert len(parse_reply(req, batch(*[read] * 10))["calls"]) == 10
+    del req["project"]
+    with pytest.raises(ValueError):
+        parse_reply(req, batch(read))
+
+
+def test_batch_review_binds_full_list(tmp_path, monkeypatch):
+    from docparse.relay_bridge import RelayQueue
+
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    queue = RelayQueue()
+    try:
+        req = {
+            "id": "abc",
+            "project": str(tmp_path),
+            "prompt": "inspect",
+            "tools": list(NATIVE),
+        }
+        queue.publish(req, "Ready")
+        text = batch(("glob", {"pattern": "*.ts"}), ("read", {"path": "a.ts"}))
+        data = queue.handle({"turn": queue.turn, "action": "review", "text": text})
+        assert data["tool"] == "batch" and len(data["args"]) == 2
+        assert queue.take("abc") is None
+        new = queue.handle(
+            {
+                "turn": queue.turn,
+                "action": "review",
+                "text": text.replace("a.ts", "b.ts"),
+            }
+        )
+        assert "error" in queue.handle(
+            {"turn": queue.turn, "action": "approve", "token": data["token"]}
+        )
+        assert queue.handle(
+            {"turn": queue.turn, "action": "approve", "token": new["token"]}
+        )["accepted"]
+        assert queue.take("abc") == text.replace("a.ts", "b.ts")
+    finally:
+        queue.close()

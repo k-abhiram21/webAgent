@@ -361,7 +361,11 @@ async function respond(approve) {
       el("result").textContent = result.tool
         ? result.tool+"\n"+JSON.stringify(result.args,null,2)
         : "Final answer · Submit to finish this turn.";
-      el("approve").textContent = ["write","edit","shell"].includes(result.tool) ? "Review on desktop" : result.tool ? "Approve and run tool" : "Submit final answer";
+      el("approve").textContent = ["batch","write","edit","shell"].includes(result.tool) ? "Review on desktop" : result.tool ? "Approve and run tool" : "Submit final answer";
+      if(result.tool==="batch") {
+        const summary=result.args.map(({tool,args},i)=>(i+1)+". "+tool+" · "+(args.path||args.pattern||"")).join("\n");
+        el("result").textContent=result.args.length+" parallel calls\n"+summary+"\n\n"+JSON.stringify(result.args,null,2);
+      }
       if (reviewed.repeat) el("result").textContent = "Repeated reply. Check the previous turn.\n"+el("result").textContent;
       el("approve").hidden = false;
     }
