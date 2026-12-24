@@ -118,6 +118,10 @@ class Panel(QWidget):
         self.question.returnPressed.connect(self.start)
         self.ask = button("Ask ↵", self.start)
         row(self.question, self.ask)
+        self.composers = []
+        layout.addWidget(
+            button("Open in WebAgent  ·  Prompt + full text", self.compose)
+        )
         self.state = label("", "state")
         self.info = label("")
         row(self.state, None, self.info)
@@ -215,6 +219,16 @@ class Panel(QWidget):
             "Only relative filenames enter the prompt. Review document reads before approving."
         )
         self.question.setFocus()
+
+    def compose(self):
+        from .gui import Window
+
+        editor = Window(self.selected)
+        editor.prompt.setPlainText(self.question.text())
+        self.composers.append(editor)
+        editor.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        editor.destroyed.connect(lambda: self.composers.remove(editor))
+        editor.show()
 
     def choose(self):
         path = choose_folder(self, self.root)
@@ -423,5 +437,6 @@ class Panel(QWidget):
 def main():
     app = QApplication([])
     panel = Panel()
+    panel.question.setText(os.environ.pop("WEBAGENT_INITIAL_PROMPT", ""))
     panel.show()
     app.exec()

@@ -11,6 +11,8 @@ uv sync --locked --python 3.12
 uv run docparse
 ```
 
+Open **WebAgent** or run `webagent`. Enter your question under **Your prompt**. The preview combines your prompt with all extracted sections by default. Press **Copy full message** (Ctrl+Enter) to copy plain text. No OpenCode process, MCP connection or chat login is required. Uncheck **Include all files** for single-document filters.
+
 Use **Add files** (Ctrl+O) in either interface to open the native KDE file dialog at your configured notes folder. Open a course subfolder and select one or more files. Other desktops use Qt's file dialog. Relay includes only selected relative filenames in your question and requests the text through DocParse.
 
 Drop files into the window or use **Paste image**. Select a file, enter a page range, or filter sections by a phrase. **Copy preview** copies everything visible in the filtered preview. **Copy selection** copies highlighted text only. **Combine all documents** searches across imported files. Use **View original** for PDFs and images, including OCR checks. **Export** saves the displayed format. To reprocess a PDF, change mode before adding it again.
@@ -108,3 +110,12 @@ Normal close clears the temporary exchange directory. A crash can leave temporar
 The conversation formatter in `docparse/relay/prompt.mjs` and helper functions in `util.mjs` are adapted from [opencode-human-relay](https://github.com/debarch777/opencode-human-relay/tree/4cdfc4e76124e063ffc8fc6ac2ae71ff8fa9d7f3) under the [MIT license](docparse/relay/LICENSE). The panel replaces the automatic clipboard watcher and shared request queue.
 
 Run the integration test with `WEBAGENT_E2E=1 QT_QPA_PLATFORM=offscreen uv run python -m pytest -q`. It uses a synthetic document, controlled replies and an offscreen clipboard.
+
+## OpenCode commands (optional)
+
+The v2 server plugin in `opencode/webagent.js` registers two explicit commands. It opens local Qt windows, which use the same code as the standalone applications. The plugin expects the desktop session's local server and the two launchers at `~/.local/bin/webagent` and `~/.local/bin/webagent-relay`. Link the plugin file into `~/.config/opencode/plugins/` and run `opencode reload`.
+
+- `/webagent` opens the offline composer. Optional command text prefills the prompt.
+- `/study-relay` opens the separate tool-based workflow. **Open in WebAgent** carries selected files and the question into the offline composer.
+
+Review the preview before sharing. Long messages can exceed a chat's context or be converted into attachments by the chat application. Copied text includes all extracted sections unless filtered, including OCR errors. Diagrams and embedded images are not automatically described.

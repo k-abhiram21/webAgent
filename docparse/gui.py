@@ -1,8 +1,10 @@
+import json
+import os
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QFontDatabase, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -67,7 +69,7 @@ class Worker(QThread):
 class Window(QMainWindow):
     def __init__(self, files=(), private=False):
         super().__init__()
-        self.setWindowTitle("DocParse   •   WebAgent")
+        self.setWindowTitle("WebAgent · Local document composer")
         self.resize(1110, 720)
         self.setAcceptDrops(True)
         self.setStyleSheet(STYLE)
@@ -105,8 +107,8 @@ class Window(QMainWindow):
                 r.addWidget(w)
             return r
 
-        left.addWidget(label("DocParse", False))
-        left.addWidget(label("LOCAL DOCUMENT WORKSPACE"))
+        left.addWidget(label("WebAgent", False))
+        left.addWidget(label("LOCAL DOCUMENTS"))
         row(
             left,
             button("+ Add files", self.browse, True),
@@ -119,10 +121,14 @@ class Window(QMainWindow):
         self.private.setChecked(private)
         left.addWidget(self.private)
         self.list = QListWidget()
-        self.list.setFixedWidth(268)
+        self.list.setFixedWidth(280)
+        self.list.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         left.addWidget(self.list)
-        self.merge = QCheckBox("Combine all documents")
+        self.merge = QCheckBox("Include all files")
+        self.merge.setChecked(True)
         left.addWidget(self.merge)
+        left.addWidget(button("Remove selected file", self.remove_selected))
         left.addWidget(button("Read page with local vision", self.vision))
 
         row(left, button("Clear list", self.clear), button("Clear cache", self.purge))
@@ -130,11 +136,22 @@ class Window(QMainWindow):
         self.feedback.setWordWrap(True)
         self.feedback.setFixedWidth(265)
         left.addWidget(self.feedback)
+        right.addWidget(label("Your prompt", False))
+        self.prompt = QPlainTextEdit()
+        self.prompt.setPlaceholderText(
+            "What should the chat do with these documents? Leave blank to copy just the text."
+        )
+        self.prompt.setFixedHeight(95)
+        right.addWidget(self.prompt)
+        self.delay = QTimer(self)
+        self.delay.setSingleShot(True)
+        self.delay.timeout.connect(self.refresh)
+        self.prompt.textChanged.connect(lambda: self.delay.start(200))
         self.fmt = QComboBox()
         self.fmt.addItems(["Markdown", "Text", "Compact", "JSON"])
         row(
             right,
-            label("Preview", False),
+            label("Message preview", False),
             button("View original", self.original),
             self.fmt,
         ).insertStretch(1)
@@ -151,16 +168,23 @@ class Window(QMainWindow):
         self.preview.setPlaceholderText(
             "Drop a PDF, screenshot, Office file or text document here.\n\nSelect text in the preview to copy just that excerpt."
         )
-        right.addWidget(self.preview)
+        right.addWidget(self.preview, 1)
         self.stats = label("")
         self.stats.setWordWrap(True)
+        self.stats.setMinimumHeight(58)
         right.addWidget(self.stats)
+        self.copy_button = button("Copy full message", self.copy, True)
+        self.export_button = button("Export…", self.save)
+        self.selection_button = button("Copy selection", self.copy_selection)
         row(
-            right,
-            button("Export…", self.save),
-            button("Copy selection", self.copy_selection),
-            button("Copy preview", self.copy, True),
+            right, self.export_button, self.selection_button, self.copy_button
         ).insertStretch(1)
+        QShortcut("Ctrl+Return", self, activated=self.copy_button.click)
+        self.copy_button.setToolTip(
+            "Copy your prompt and the full text shown below (Ctrl+Enter)"
+        )
+        self.payload = ""
+        self.refresh()
         self.list.currentRowChanged.connect(self.changed)
         for w in (self.range, self.search):
             w.textChanged.connect(self.refresh)
@@ -170,11 +194,12 @@ class Window(QMainWindow):
         QShortcut(
             QKeySequence.StandardKey.Paste, self.preview, activated=self.paste
         ).setContext(Qt.ShortcutContext.WidgetShortcut)
+        self.prompt.setPlainText(os.environ.pop("WEBAGENT_INITIAL_PROMPT", ""))
         self.add(files)
 
     def changed(self, *_):
         self.range.clear()
-        self.range.setEnabled(not self.merge.isChecked())
+        self.range.setEnabled(len(self.docs) <= 1 or not self.merge.isChecked())
         self.refresh()
 
     def dragEnterEvent(self, e):
@@ -256,7 +281,7 @@ class Window(QMainWindow):
 
     def vision(self):
         i = self.list.currentRow()
-        if i not in self.docs or self.merge.isChecked():
+        if i not in self.docs:
             return self.feedback.setText("Select a single PDF or image first.")
         p = Path(self.list.item(i).toolTip())
         if p.suffix[1:].lower() not in IMAGES | {"pdf"}:
@@ -266,7 +291,9 @@ class Window(QMainWindow):
         if not spec and len(parts) == 1:
             spec = "1"
         if not spec.isdecimal() or not 1 <= int(spec) <= len(parts):
-            return self.feedback.setText("Enter one page number in the page filter.")
+            return self.feedback.setText(
+                "Uncheck Include all files and enter one page number for vision."
+            )
         n = parts[int(spec) - 1]["number"]
         self.queue.append((p, "vision", self.private.isChecked(), str(n)))
         if self.worker is None:
@@ -293,7 +320,9 @@ class Window(QMainWindow):
     def start_next(self):
         self.worker = None
         if not self.queue:
+            self.changed()
             return
+        self.refresh()
         path, mode, private, *selection = self.queue.pop(0)
         w = self.worker = Worker(path, mode, private, *selection)
         w.progress.connect(self.progress)
@@ -327,6 +356,15 @@ class Window(QMainWindow):
         self.list.setCurrentRow(i)
         self.feedback.setText(f"Ready · {len(d['parts'])} sections")
 
+    def remove_selected(self):
+        i = self.list.currentRow()
+        if self.worker or i not in self.docs:
+            return
+        del self.docs[i]
+        self.docs = dict(enumerate(self.docs.values()))
+        self.list.takeItem(i)
+        self.changed()
+
     def clear(self):
         if self.worker:
             return self.feedback.setText("Wait for extraction to finish.")
@@ -341,8 +379,17 @@ class Window(QMainWindow):
         self.feedback.setText("Document cache cleared.")
 
     def refresh(self, *_):
+        self.delay.stop()
+        self.payload = ""
+        for b in (self.copy_button, self.export_button, self.selection_button):
+            b.setEnabled(False)
         self.preview.clear()
         self.stats.clear()
+        if self.worker or self.queue:
+            self.stats.setText(
+                "Extracting locally… Copy will be available when all files are processed."
+            )
+            return
         i = self.list.currentRow()
         if i not in self.docs:
             return
@@ -358,15 +405,39 @@ class Window(QMainWindow):
         parts = [p for d in docs for p in d["parts"]]
         if not parts:
             return self.stats.setText("No matching sections.")
-        text = render(docs, self.fmt.currentText().lower())
+        docs = [d for d in docs if d["parts"]]
+        fmt = self.fmt.currentText().lower()
+        prompt = self.prompt.toPlainText().strip()
+        text = render(docs, fmt)
+        if prompt:
+            if fmt == "json":
+                text = json.dumps(
+                    {"prompt": prompt, "documents": docs}, ensure_ascii=False, indent=2
+                )
+            else:
+                text = prompt + "\n\n--- Documents ---\n\n" + text
+        self.payload = text
+        for b in (self.copy_button, self.export_button, self.selection_button):
+            b.setEnabled(True)
+        filtered = (
+            self.range.text().strip()
+            or self.search.text().strip()
+            or (not self.merge.isChecked() and len(self.docs) > 1)
+        )
+        self.copy_button.setText(
+            "Copy filtered message" if filtered else "Copy full message"
+        )
         self.preview.setPlainText(text)
-        info = f"{len(parts)} sections   ·   {len(text):,} characters   ·   ~{(len(text) + 3) // 4:,} tokens"
+        info = f"{len(docs)} files   ·   {len(parts)} sections   ·   {len(text):,} characters   ·   ~{(len(text) + 3) // 4:,} tokens"
         if any("low confidence" in p["method"] for p in parts):
             info += "   ·   Low OCR confidence — check original"
         elif any(p["method"] == "OCR" for p in parts):
             info += "   ·   Check OCR for errors"
         if len(text) > 10000:
-            info += "\nLong paste — ChatGPT may turn it into an attachment."
+            info += "\nLong paste — check ChatGPT’s composer. If it creates an attachment, choose ‘Show in text field’ before sending."
+        missing = sum(not p["text"].strip() for p in parts)
+        if missing:
+            info += f"\n{missing} sections have no readable text. Check the originals."
         self.stats.setText(info)
 
     def copy_selection(self):
@@ -377,13 +448,17 @@ class Window(QMainWindow):
         self.feedback.setText("Selection copied.")
 
     def copy(self):
-        t = self.preview.toPlainText()
+        if self.delay.isActive():
+            self.refresh()
+        t = self.payload
         if t:
             QApplication.clipboard().setText(t)
-            self.feedback.setText("Preview copied.")
+            self.feedback.setText(f"Copied {len(t):,} characters as plain text.")
 
     def save(self):
-        if not self.preview.toPlainText():
+        if self.delay.isActive():
+            self.refresh()
+        if not self.payload:
             return
         name = QFileDialog.getSaveFileName(
             self,
@@ -395,7 +470,7 @@ class Window(QMainWindow):
         try:
             if Path(name).resolve() in self.inputs:
                 raise ValueError("Choose a different file from the original.")
-            Path(name).write_text(self.preview.toPlainText(), encoding="utf8")
+            Path(name).write_text(self.payload, encoding="utf8")
             self.feedback.setText("Saved.")
         except Exception as e:
             self.failure(str(e))

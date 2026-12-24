@@ -227,3 +227,37 @@ def test_document_picker(tmp_path, monkeypatch):
     assert picker.choose_files(None, tmp_path) == docs
     monkeypatch.setattr(picker, "native", lambda *_: [])
     assert picker.choose_files(None, tmp_path) == []
+
+
+def test_compose_without_opencode(tmp_path, monkeypatch):
+    import json
+    import time
+    from docparse.gui import QApplication, Window
+
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    app = QApplication.instance() or QApplication([])
+    files = [tmp_path / "one.txt", tmp_path / "two.md"]
+    for path in files:
+        path.write_text(path.stem * 4500)
+    w = Window(files, private=True)
+    w.prompt.setPlainText("Compare both")
+    assert not w.copy_button.isEnabled()
+    start = time.time()
+    while w.worker:
+        app.processEvents()
+        time.sleep(0.01)
+        assert time.time() - start < 10
+    w.copy()
+    message = app.clipboard().text()
+    assert message.startswith("Compare both")
+    assert all(f.read_text() in message for f in files)
+    assert str(tmp_path) not in message and "opencode:tool" not in message
+    w.fmt.setCurrentText("JSON")
+    w.copy()
+    assert len(json.loads(app.clipboard().text())["documents"]) == 2
+    w.remove_selected()
+    assert len(w.docs) == 1
+    w.clear()
+    assert not w.copy_button.isEnabled()
+    w.close()
