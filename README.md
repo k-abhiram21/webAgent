@@ -164,13 +164,13 @@ The splitter prefers page, paragraph, line and word boundaries. It keeps source 
 4. Click the WebAgent extension icon. Click **Connect** if you opened the panel before sharing. The browser tracks progress independently of the desktop cursor. Reopening restores the first unrecorded part.
 5. With the chat input focused, press **Ctrl+Shift+Y** once. Check the copied number, then paste and send. Wait until the chat is ready before repeating. Change the binding at `brave://extensions/shortcuts` if needed. **Copy next** and panel-local Ctrl+Enter are alternatives. **Re-copy last** keeps the next position. To avoid writing the clipboard, drag the preview using **Drag to chat** and advance manually after a successful drop.
 
-### Direct ChatGPT drafts in Brave 0.5
+### Direct ChatGPT and Gemini drafts in Brave 0.5
 
-Open https://chatgpt.com in Brave and click the WebAgent toolbar icon on that tab. Choose **Insert into ChatGPT** in the sidebar. For multipart prompts use **Insert part** for each ready draft. Check the text and press **Enter** yourself. If the draft is occupied, clear it or send it before continuing. If insertion cannot be verified, check for partial text before retrying or using **Copy**. Keep the intended conversation active.
+Open https://chatgpt.com or https://gemini.google.com/app in Brave and click the WebAgent toolbar icon on that tab. Choose **Insert into chat** in the sidebar. For multipart prompts use **Insert part** for each ready draft. Check the text and press **Enter** yourself. If the draft is occupied, clear it or send it before continuing. If insertion cannot be verified, check for partial text before retrying or using **Copy**. Keep the intended conversation active.
 
-For relay replies, use ChatGPT’s **Copy code** for XML or **Copy** for plain text and paste into **Chat reply**. Pasting starts review only. Check the arguments and confirm explicitly. Edits reset the review. Drag and drop works with manual review.
+For relay replies, use the chat’s **Copy code** for XML or **Copy** for plain text and paste into **Chat reply**. Pasting starts review only. Check the arguments and confirm explicitly. Edits reset the review. Drag and drop works with manual review.
 
-The extension requests side panel, Native Messaging, clipboard write, activeTab and scripting permissions. Clicking the extension grants temporary tab access. Insertion targets only the active ChatGPT draft, with no permanent site permissions, reply scraping or automatic sending. Copy and paste may use the system clipboard. Direct insertion uses the editor without touching the clipboard.
+The extension requests side panel, Native Messaging, clipboard write, activeTab and scripting permissions. Clicking the extension grants temporary tab access. Insertion targets only the active ChatGPT or Gemini draft, with no permanent site permissions, reply scraping or automatic sending. Copy and paste may use the system clipboard. Direct insertion uses the editor without touching the clipboard.
 
 The host serves individual parts from memory over a private runtime socket. Processes running under your Linux account can access the socket during sharing. Close the dialog or click **Stop sharing** to revoke access. The open panel checks for revocation every two seconds. Existing clipboard copies and clipboard history remain. To uninstall, remove the extension and its `org.webagent.queue.json` registration under `~/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts/`.
 

@@ -1,10 +1,14 @@
 // Serialized by chrome.scripting. Only interact with the editable draft.
-async function fillChatGPTDraft(text, expectedURL) {
-  if (location.origin !== "https://chatgpt.com" || location.href !== expectedURL ||
+async function fillChatDraft(text, expectedURL) {
+  const gemini = location.origin === "https://gemini.google.com";
+  if ((!gemini && location.origin !== "https://chatgpt.com") || location.href !== expectedURL ||
       document.visibilityState !== "visible") return "changed";
   // Current ChatGPT uses an unnamed ProseMirror editor with an accessible
   // label. Older pages used an ID, sometimes retained on a hidden textarea.
-  const selectors = [
+  const selectors = gemini ? [
+    'rich-textarea .ql-editor[role="textbox"][contenteditable="true"]',
+    '[role="textbox"][aria-label="Enter a prompt for Gemini" i][contenteditable="true"]'
+  ] : [
     "#prompt-textarea",
     '[role="textbox"][aria-label="Ask ChatGPT" i]',
     'textarea[placeholder="Ask ChatGPT" i]',
@@ -48,9 +52,9 @@ async function fillChatGPTDraft(text, expectedURL) {
 async function insertDraft(text) {
   try {
     const [tab] = await chrome.tabs.query({active:true, currentWindow:true});
-    if (!tab?.url || new URL(tab.url).origin !== "https://chatgpt.com") return "access";
+    if (!tab?.url || !["https://chatgpt.com","https://gemini.google.com"].includes(new URL(tab.url).origin)) return "access";
     const [frame] = await chrome.scripting.executeScript({
-      target:{tabId:tab.id}, func:fillChatGPTDraft, args:[text, tab.url]
+      target:{tabId:tab.id}, func:fillChatDraft, args:[text, tab.url]
     });
     return frame?.result || "check";
   } catch {
@@ -59,10 +63,10 @@ async function insertDraft(text) {
 }
 
 const draftErrors = {
-  access: "Open ChatGPT and click the WebAgent toolbar icon there to grant temporary access.",
+  access: "Open ChatGPT or Gemini and click the WebAgent toolbar icon there to grant temporary access.",
   occupied: "The draft is not empty. Send or clear it first.",
   ambiguous: "Multiple editors found. Close extra editors or use Copy.",
-  missing: "No editable ChatGPT draft found. Try Copy or drag instead.",
+  missing: "No editable chat draft found. Try Copy or drag instead.",
   changed: "The active chat changed. Check the tab and try again.",
   check: "Could not verify insertion. Check the draft before retrying. Progress unchanged."
 };

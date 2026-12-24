@@ -110,7 +110,7 @@ function draw() {
   if (relay && part.total > 1) el("mode").textContent = mode+" · "+part.status;
   el("drag").disabled = busy || progress.seen.has(part.index);
   el("insert").disabled = busy || done || progress.seen.has(part.index);
-  el("insert").textContent = part.total === 1 ? "Insert into ChatGPT" : "Insert part "+n+" into ChatGPT";
+  el("insert").textContent = part.total === 1 ? "Insert into chat" : "Insert part "+n+" into chat";
   el("bar").max = part.total;
   el("bar").value = progress.seen.size;
   el("meta").textContent = part.text.length.toLocaleString()+" UTF-16 units · "+(done?"Recorded":"Ready to transfer");
@@ -185,7 +185,7 @@ function writeClipboard(text) {
 }
 function transfer({retry=false, drag=false, insert=false, deliberate=false} = {}) {
   if (!part?.total || (retry && last == null) || (done && !retry && !deliberate)) return;
-  if (!busy) statusLine(insert ? "Inserting into ChatGPT…" : drag ? "Recording drag…" : "Copying… Wait for confirmation.", "working");
+  if (!busy) statusLine(insert ? "Inserting into chat…" : drag ? "Recording drag…" : "Copying… Wait for confirmation.", "working");
   return run(() => navigator.locks.request("webagent-transfer", async () => {
     const item = await get(retry ? last : part.index);
     syncProgress();

@@ -18,7 +18,7 @@ function fixture() {
     }
   };
   const location = new URL(url);
-  const fill = vm.runInNewContext(source+"\nfillChatGPTDraft", {
+  const fill = vm.runInNewContext(source+"\nfillChatDraft", {
     document:doc, location, setTimeout:fn=>fn()
   });
   return {box,doc,location,fill};
@@ -50,7 +50,7 @@ test("verify the entire draft and flag partial or lost insertions", async () => 
   assert.equal(await fill(text,url),"missing");
 });
 
-test("no injection without a temporary ChatGPT grant", async () => {
+test("no injection without a temporary chat grant", async () => {
   for (const tab of [{id:1},{id:2,url:"https://other.example/"}]) {
     const chrome={tabs:{query:async()=>[tab]}};
     const insert=vm.runInNewContext(source+"\ninsertDraft",{chrome,URL});
@@ -71,4 +71,28 @@ test("accept a labeled, ID-less editor alongside a hidden legacy field", async (
   assert.equal(await fill("x",url),"ambiguous");
   assert.equal(box.value,"");
   assert.equal(editor.innerText,"keep");
+});
+
+test("Gemini uses its own editor and rejects lookalike hosts", async () => {
+  const {box,doc,location,fill}=fixture();
+  location.href="https://gemini.google.com/app";
+  const editor={...box,tagName:"DIV",isContentEditable:true,innerText:"",childNodes:[]};
+  doc.querySelectorAll=selector=>{
+    assert.match(selector,/rich-textarea .ql-editor/);
+    assert.doesNotMatch(selector,/prompt-textarea/);
+    return [editor];
+  };
+  doc.execCommand=(cmd,_,text)=>{
+    assert.equal(cmd,"insertText");
+    editor.innerText=text;
+    return true;
+  };
+  const context={document:doc,location,setTimeout:fn=>fn(),
+    window:{getSelection:()=>({selectAllChildren(){},collapseToStart(){}})}};
+  const insert=vm.runInNewContext(source+"\nfillChatDraft",context);
+  assert.equal(await insert("one\n\ntwo",location.href),"ok");
+  assert.equal(await insert("other",location.href),"occupied");
+  assert.equal(editor.innerText,"one\n\ntwo");
+  location.hostname="gemini.google.com.example.org";
+  assert.equal(await fill("x",location.href),"changed");
 });
