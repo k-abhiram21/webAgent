@@ -2,11 +2,23 @@
 async function fillChatGPTDraft(text, expectedURL) {
   if (location.origin !== "https://chatgpt.com" || location.href !== expectedURL ||
       document.visibilityState !== "visible") return "changed";
-  const box = document.getElementById("prompt-textarea");
-  if (!box || !box.getClientRects().length || box.getAttribute("aria-disabled") === "true")
-    return "missing";
+  // Current ChatGPT uses an unnamed ProseMirror editor with an accessible
+  // label. Older pages used an ID, sometimes retained on a hidden textarea.
+  const selectors = [
+    "#prompt-textarea",
+    '[role="textbox"][aria-label="Ask ChatGPT" i]',
+    'textarea[placeholder="Ask ChatGPT" i]',
+    'form .ProseMirror[role="textbox"][contenteditable="true"]'
+  ];
+  const candidates = [...document.querySelectorAll(selectors.join(","))].filter(node =>
+    node.getClientRects().length && node.checkVisibility({visibilityProperty:true}) &&
+    !node.closest('[inert], [aria-hidden="true"], [aria-disabled="true"]') &&
+    (node.tagName === "TEXTAREA" ? !node.disabled && !node.readOnly : node.isContentEditable)
+  );
+  if (!candidates.length) return "missing";
+  if (candidates.length > 1) return "ambiguous";
+  const [box] = candidates;
   const textarea = box.tagName === "TEXTAREA";
-  if (textarea ? box.disabled || box.readOnly : !box.isContentEditable) return "missing";
   const value = () => textarea ? box.value : box.innerText;
   if (value().trim() || box.querySelector("img, [contenteditable=false]")) return "occupied";
   box.focus();
@@ -49,6 +61,7 @@ async function insertDraft(text) {
 const draftErrors = {
   access: "Open ChatGPT and click the WebAgent toolbar icon there to grant temporary access.",
   occupied: "The draft is not empty. Send or clear it first.",
+  ambiguous: "Multiple editors found. Close extra editors or use Copy.",
   missing: "No editable ChatGPT draft found. Try Copy or drag instead.",
   changed: "The active chat changed. Check the tab and try again.",
   check: "Could not verify insertion. Check the draft before retrying. Progress unchanged."

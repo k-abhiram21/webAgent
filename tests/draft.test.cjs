@@ -6,11 +6,11 @@ const url = "https://chatgpt.com/c/test";
 function fixture() {
   const box = {
     tagName:"TEXTAREA",value:"",isConnected:true,
-    getClientRects:()=>[{}],getAttribute:()=>null,querySelector:()=>null,
+    getClientRects:()=>[{}],checkVisibility:()=>true,closest:()=>null,querySelector:()=>null,
     focus(){doc.activeElement = this;}
   };
   const doc = {
-    visibilityState:"visible",getElementById:id=>id==="prompt-textarea"?box:null,
+    visibilityState:"visible",querySelectorAll:()=>[box],
     execCommand(command,_,text){
       assert.equal(command,"insertText");
       box.value = text;
@@ -56,4 +56,19 @@ test("no injection without a temporary ChatGPT grant", async () => {
     const insert=vm.runInNewContext(source+"\ninsertDraft",{chrome,URL});
     assert.equal(await insert("private"),"access");
   }
+});
+
+test("accept a labeled, ID-less editor alongside a hidden legacy field", async () => {
+  const {box,doc,fill} = fixture();
+  const hidden = {...box,getClientRects:()=>[]};
+  const editor = {...box,tagName:"DIV",isContentEditable:true,innerText:"keep"};
+  doc.querySelectorAll = selector => {
+    assert.match(selector,/aria-label="Ask ChatGPT"/);
+    return [hidden,editor];
+  };
+  assert.equal(await fill("x",url),"occupied");
+  doc.querySelectorAll=()=>[editor,box];
+  assert.equal(await fill("x",url),"ambiguous");
+  assert.equal(box.value,"");
+  assert.equal(editor.innerText,"keep");
 });
