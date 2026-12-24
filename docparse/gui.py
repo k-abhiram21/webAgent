@@ -34,7 +34,7 @@ from .core import IMAGES, clear_cache, extract, pages, render, select
 from .picker import choose_files, configured_root
 from .smart import priority_pages, report, supplement
 
-from .soft_ui import STYLE, Surface, finish
+from .soft_ui import apply_theme, finish
 
 
 class Worker(QThread):
@@ -70,13 +70,14 @@ class Window(QMainWindow):
         self.setWindowTitle("WebAgent")
         self.resize(1110, 720)
         self.setAcceptDrops(True)
-        self.setStyleSheet(STYLE)
+        apply_theme(self)
+        QApplication.styleHints().colorSchemeChanged.connect(self.refresh_theme)
         self.temp = TemporaryDirectory()
         self.docs = {}
         self.queue = []
         self.worker = None
         self.inputs = set()
-        root = Surface()
+        root = QWidget()
         self.tabs = QTabWidget()
         self.tabs.addTab(root, "Documents")
         self.setCentralWidget(self.tabs)
@@ -253,6 +254,9 @@ class Window(QMainWindow):
         self.prompt.setPlainText(os.environ.pop("WEBAGENT_INITIAL_PROMPT", ""))
         finish(root)
         self.add(files)
+
+    def refresh_theme(self):
+        apply_theme(self)
 
     def diagram(self):
         from .diagram_ui import DiagramDialog

@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 
 from .core import FORMATS
 from .exchange import command, parse_reply, setup, submit
-from .soft_ui import STYLE, Surface, finish
+from .soft_ui import apply_theme, finish
 from .chunks import units
 from .picker import choose_files, choose_folder, configured_root
 
@@ -63,14 +63,15 @@ class Reply(QPlainTextEdit):
             self.setFocus()
 
 
-class Panel(Surface):
+class Panel(QWidget):
     def __init__(self, root=None, composer=None):
         super().__init__()
         self.composer = composer
         self.attachment = ""
         self.setWindowTitle("WebAgent · Study relay")
         self.resize(540, 720)
-        self.setStyleSheet(STYLE)
+        if composer is None:
+            apply_theme(self)
         self.root = root or configured_root()
         self.proc = QProcess(self)
         self.proc.readyReadStandardOutput.connect(self.events)
