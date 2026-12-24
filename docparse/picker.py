@@ -85,11 +85,9 @@ def choose_files(parent, root):
     return [Path(p).resolve() for p in paths if p]
 
 
-def choose_folder(parent, root):
+def choose_folder(parent, root, title="Choose notes folder"):
     folder = str(root or Path.home())
-    paths = native(
-        parent, ["--title", "Choose notes folder", "--getexistingdirectory", folder]
-    )
+    paths = native(parent, ["--title", title, "--getexistingdirectory", folder])
     if paths is None:
-        return QFileDialog.getExistingDirectory(parent, "Choose notes folder", folder)
+        return QFileDialog.getExistingDirectory(parent, title, folder)
     return paths[0] if paths else ""

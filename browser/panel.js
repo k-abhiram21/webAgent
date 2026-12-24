@@ -71,13 +71,14 @@ function draw() {
   el("resume").disabled = done;
   el("resume").textContent = saved === part?.total ? "View completion" : "Resume at "+(checkpoints.next(progress)+1);
   const relay = Boolean(part?.relay);
+  const mode = part?.coding ? "CODING RELAY" : "STUDY RELAY";
   const waiting = relay && !part.total;
   el("setup").hidden = !!part || busy;
   el("link").className = part ? "online" : "";
   el("link").textContent = part ? "Connected" : busy ? "Connecting" : "Offline";
   el("outgoing").hidden = !part?.total;
   el("steps").hidden = !relay || waiting;
-  el("mode").textContent = !part ? "LOCAL BRIDGE" : relay ? "STUDY RELAY · OPENCODE" : "DOCUMENT QUEUE";
+  el("mode").textContent = !part ? "LOCAL BRIDGE" : relay ? mode+" · OPENCODE" : "DOCUMENT QUEUE";
   el("relay").hidden = !relay || waiting;
   document.body.classList.toggle("relay",relay);
   for (const id of ["nav","seek","advance","bar"]) el(id).hidden = relay && part.total <= 1;
@@ -90,8 +91,8 @@ function draw() {
     el("text").textContent = "";
     el("part").textContent = part.status;
     const processing = /Starting|Processing|Running|Submitting/.test(part.status);
-    el("meta").textContent = processing ? "Keep WebAgent open." : "Continue in the Study relay tab.";
-    statusLine(processing ? "Waiting for OpenCode…" : part.status === "Answer received" ? "Answer received. Ask a follow-up in WebAgent." : /Interrupted|failed|withdrawn|Could not/.test(part.status) ? "Check WebAgent for details before retrying." : "Ask a question in WebAgent to begin.", processing ? "working" : part.status === "Answer received" || part.status === "Ready" ? "" : "warn");
+    el("meta").textContent = processing ? "Keep WebAgent open." : "Continue in the Relay tab.";
+    statusLine(part.status === "Confirm on desktop" ? "Review and confirm the request in WebAgent." : processing ? "Waiting for OpenCode…" : part.status === "Answer received" ? "Answer received. Ask a follow-up in WebAgent." : /Interrupted|failed|withdrawn|Could not/.test(part.status) ? "Check WebAgent for details before retrying." : "Ask a question in WebAgent to begin.", processing ? "working" : part.status === "Answer received" || part.status === "Ready" ? "" : "warn");
     el("copy").textContent = "Waiting for a prompt";
     return;
   }
@@ -106,7 +107,7 @@ function draw() {
   const n = part.index + 1;
   el("part").textContent = done ? "Queue complete" : "Part "+n+" of "+part.total;
   if (relay && part.total === 1) el("part").textContent = part.status;
-  if (relay && part.total > 1) el("mode").textContent = "STUDY RELAY · "+part.status;
+  if (relay && part.total > 1) el("mode").textContent = mode+" · "+part.status;
   el("drag").disabled = busy || progress.seen.has(part.index);
   el("bar").max = part.total;
   el("bar").value = progress.seen.size;
@@ -327,7 +328,7 @@ async function respond(approve) {
       el("result").textContent = result.tool
         ? result.tool+"\n"+JSON.stringify(result.args,null,2)
         : "Final answer · No tool call";
-      el("approve").textContent = result.tool ? "Approve and run tool" : "Submit final answer";
+      el("approve").textContent = ["write","edit","shell"].includes(result.tool) ? "Review on desktop" : result.tool ? "Approve and run tool" : "Submit final answer";
       if (reviewed.repeat) el("result").textContent = "Repeated reply. Check the previous turn.\n"+el("result").textContent;
       el("approve").hidden = false;
     }

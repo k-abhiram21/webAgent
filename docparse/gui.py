@@ -84,7 +84,7 @@ class Window(QMainWindow):
         from .panel import Panel
 
         self.relay = Panel(composer=self)
-        self.tabs.addTab(self.relay, "Study relay")
+        self.tabs.addTab(self.relay, "Relay")
         for index in (0, 1):
             QShortcut(
                 f"Ctrl+{index + 1}",
@@ -295,6 +295,10 @@ class Window(QMainWindow):
         if self.worker or (self.docs and not self.payload):
             return self.feedback.setText("Wait for a valid document preview first.")
         relay = self.relay
+        if relay.coding.isChecked():
+            self.tabs.setCurrentWidget(relay)
+            relay.note.setText("Switch off Coding mode before importing documents.")
+            return
         if not relay.ask.isEnabled():
             self.tabs.setCurrentWidget(relay)
             relay.note.setText("Finish this turn or choose New chat before importing.")

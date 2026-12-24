@@ -11,6 +11,7 @@ from .exchange import parse_reply
 
 class RelayQueue(Queue):
     def __init__(self):
+        self.coding = False
         self.previous = set()
         self.guard = threading.Lock()
         self.publish(None, "Ask a question in WebAgent")
@@ -40,7 +41,13 @@ class RelayQueue(Queue):
         if not isinstance(req, dict):
             return
         with self.guard:
-            meta = dict(id=self.id, relay=True, turn=self.turn, status=self.status)
+            meta = {
+                "id": self.id,
+                "relay": True,
+                "coding": self.coding,
+                "turn": self.turn,
+                "status": self.status,
+            }
             if req.get("ping") is True:
                 return meta
             if "index" in req:
@@ -57,7 +64,7 @@ class RelayQueue(Queue):
                     return {"error": "Paste up to 60,000 characters."}
                 try:
                     data = parse_reply(self.request, text)
-                except (ValueError, RecursionError) as exc:
+                except (ValueError, OSError, RecursionError) as exc:
                     return {"error": str(exc)}
                 token = secrets.token_hex(16)
                 data.pop("id")

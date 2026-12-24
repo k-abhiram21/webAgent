@@ -18,6 +18,8 @@ from PySide6.QtGui import QDrag, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
+    QDialog,
+    QDialogButtonBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -28,11 +30,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .chunks import units
+from .coding import MUTATIONS, preview
 from .core import FORMATS
 from .exchange import command, parse_reply, setup, submit
-from .soft_ui import apply_theme, finish
-from .chunks import units
 from .picker import choose_files, choose_folder, configured_root
+from .soft_ui import apply_theme, finish
 
 
 class DragButton(QPushButton):
@@ -68,7 +71,7 @@ class Panel(QWidget):
         super().__init__()
         self.composer = composer
         self.attachment = ""
-        self.setWindowTitle("WebAgent · Study relay")
+        self.setWindowTitle("WebAgent · Relay")
         self.resize(540, 720)
         if composer is None:
             apply_theme(self)
@@ -118,7 +121,13 @@ class Panel(QWidget):
             "Share outgoing prompts and accept reviewed replies until you uncheck this or start a new chat."
         )
         self.share.toggled.connect(self.sharing)
-        row(label("Study relay", "brand"), None, self.share, self.new)
+        self.coding = QCheckBox("Coding mode")
+        self.coding.setToolTip(
+            "Trusted projects only. File changes and shell commands require desktop approval."
+        )
+        self.coding.toggled.connect(self.change_mode)
+        self.notes_root = self.root
+        row(self.coding, None, self.share, self.new)
         self.sharing_note = label("Local only · Brave sharing is off")
         self.presence = QTimer(self)
         self.presence.timeout.connect(self.browser_state)
@@ -143,7 +152,8 @@ class Panel(QWidget):
         self.attach.setToolTip(
             "Append the filtered text and approved diagrams to the next manual web prompt. OpenCode receives only the question and selected relative paths."
         )
-        row(self.attach, None, button("Open files in Documents", self.compose))
+        self.open_docs = button("Open files in Documents", self.compose)
+        row(self.attach, None, self.open_docs)
         self.state = label("", "state")
         self.state.setTextFormat(Qt.TextFormat.PlainText)
         self.info = label("")
@@ -211,6 +221,7 @@ class Panel(QWidget):
         if enabled:
             try:
                 self.bridge = RelayQueue()
+                self.bridge.coding = self.coding.isChecked()
             except OSError as exc:
                 self.share.setChecked(False)
                 self.note.setText(f"Close any other shared queue before sharing. {exc}")
@@ -236,6 +247,18 @@ class Panel(QWidget):
             else "Local only · Brave sharing is off"
         )
 
+    def change_mode(self, coding):
+        if coding:
+            self.notes_root = self.root
+        self.root = None if coding else self.notes_root
+        self.question.setPlaceholderText(
+            "Describe a coding task…" if coding else "Ask about a document or topic…"
+        )
+        self.add_files.setVisible(not coding)
+        self.open_docs.setVisible(not coding)
+        self.attach.setVisible(not coding and self.composer is not None)
+        self.reset()
+
     def reset(self):
         self.share.setChecked(False)
         self.timer.stop()
@@ -254,6 +277,13 @@ class Panel(QWidget):
         self.folder.setText(
             "Notes  /  " + self.root.name if self.root else "Choose notes folder…"
         )
+        if self.coding.isChecked():
+            self.folder.setText(
+                "Project  /  " + self.root.name
+                if self.root
+                else "Choose trusted project…"
+            )
+        self.folder.setToolTip(str(self.root or "Choose the folder for this session"))
         self.directory = Path(self.tmp.name)
         self.select_files([])
         self.question.clear()
@@ -326,20 +356,27 @@ class Panel(QWidget):
         dlg.deleteLater()
 
     def choose(self):
-        path = choose_folder(self, self.root)
+        path = choose_folder(
+            self,
+            self.root,
+            "Choose trusted project"
+            if self.coding.isChecked()
+            else "Choose notes folder",
+        )
         if path:
             self.root = Path(path).resolve()
             self.reset()
 
     def restart(self):
-        if self.session or self.proc.state() != QProcess.ProcessState.NotRunning:
-            if (
-                QMessageBox.question(
-                    self, "New chat", "End the current relay and clear this panel?"
-                )
-                != QMessageBox.StandardButton.Yes
-            ):
-                return
+        active = self.session or self.proc.state() != QProcess.ProcessState.NotRunning
+        if (
+            active
+            and QMessageBox.question(
+                self, "New chat", "End the current relay and clear this panel?"
+            )
+            != QMessageBox.StandardButton.Yes
+        ):
+            return
         self.stop()
         self.reset()
 
@@ -366,8 +403,9 @@ class Panel(QWidget):
         self.question.setEnabled(True)
         self.ask.setEnabled(True)
         self.attach.setEnabled(True)
+        self.coding.setEnabled(not self.session)
         self.folder.setEnabled(not self.session)
-        self.add_files.setEnabled(True)
+        self.add_files.setEnabled(not self.coding.isChecked())
         self.remove.setEnabled(True)
         self.question.setFocus()
 
@@ -399,7 +437,9 @@ class Panel(QWidget):
                 )
             self.attachment = self.composer.document_text
         self.attach.setEnabled(False)
-        setup(self.directory, self.root)
+        coding = self.coding.isChecked()
+        self.coding.setEnabled(False)
+        setup(self.directory, self.root, coding)
         self.question.setEnabled(False)
         self.ask.setEnabled(False)
         self.folder.setEnabled(False)
@@ -418,9 +458,12 @@ class Panel(QWidget):
         env = QProcessEnvironment.systemEnvironment()
         env.insert("WEBAGENT_INBOX", str(self.directory))
         env.insert("WEBAGENT_ROOT", str(self.root))
-        self.proc.setWorkingDirectory(str(self.directory))
+        env.insert("WEBAGENT_MODE", "coding" if coding else "study")
+        if coding:
+            env.insert("OPENCODE_CONFIG", str(self.directory / "opencode.json"))
+        self.proc.setWorkingDirectory(str(self.root if coding else self.directory))
         self.proc.setProcessEnvironment(env)
-        self.proc.start(exe, command(text, self.session))
+        self.proc.start(exe, command(text, self.session, coding))
         self.proc.closeWriteChannel()
         if self.proc.state() != QProcess.ProcessState.NotRunning:
             self.timer.start(110)
@@ -490,7 +533,7 @@ class Panel(QWidget):
             return
         try:
             result = parse_reply(self.req, self.reply.toPlainText())
-        except ValueError as e:
+        except (ValueError, OSError, RecursionError) as e:
             return self.note.setText(str(e))
         if "tool" in result:
             self.note.setText(
@@ -504,19 +547,62 @@ class Panel(QWidget):
             self.note.setText("Submit as final answer")
         self.send.setEnabled(True)
 
+    def confirm_tool(self, parsed):
+        name = parsed["tool"]
+        details = preview(self.root, name, parsed["args"])
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Approve OpenCode " + name)
+        dialog.resize(740, 540)
+        layout = QVBoxLayout(dialog)
+        title = QLabel()
+        title.setTextFormat(Qt.TextFormat.PlainText)
+        title.setText(
+            f"{name} in {self.root}" + ("\n" + parsed["args"].get("path", ""))
+        )
+        title.setWordWrap(True)
+        layout.addWidget(title)
+        view = QPlainTextEdit()
+        view.setReadOnly(True)
+        view.setPlainText(details)
+        layout.addWidget(view)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        action = buttons.addButton(
+            "Run " + name, QDialogButtonBox.ButtonRole.AcceptRole
+        )
+        action.setAutoDefault(False)
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setDefault(True)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        accepted = dialog.exec() == QDialog.DialogCode.Accepted
+        dialog.deleteLater()
+        return accepted and details == preview(self.root, name, parsed["args"])
+
     def send_reply(self, approved=None):
         if not self.req or (approved is None and not self.send.isEnabled()):
             return
         try:
-            parsed = parse_reply(
-                self.req, approved if approved is not None else self.reply.toPlainText()
-            )
+            text = approved if approved is not None else self.reply.toPlainText()
+            request = self.req
+            parsed = parse_reply(request, text)
+            if parsed.get("tool") in MUTATIONS:
+                self.timer.stop()
+                if self.bridge:
+                    self.bridge.publish(None, "Confirm on desktop")
+                try:
+                    if not self.confirm_tool(parsed) or self.req is not request:
+                        raise ValueError(
+                            "Cancelled or file changed. Review the request again."
+                        )
+                finally:
+                    if self.req is request:
+                        self.timer.start(110)
             submit(
                 self.directory,
                 self.req,
-                approved if approved is not None else self.reply.toPlainText(),
+                text,
             )
-        except (ValueError, OSError) as e:
+        except (ValueError, OSError, RecursionError) as e:
             if self.bridge:
                 self.bridge.publish(self.req, "Submission failed. Check WebAgent.")
             return self.note.setText(str(e))

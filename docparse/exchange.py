@@ -6,6 +6,8 @@ import re
 import sys
 from pathlib import Path
 
+from .coding import NATIVE, validate
+
 TOOLS = {
     "list_documents": (set(), {"query": str}),
     "inspect_document": ({"path"}, {"path": str}),
@@ -15,8 +17,8 @@ TOOLS = {
     "extract_tables": ({"path"}, {"path": str, "pages": str}),
 }
 BLOCK = re.compile(
-    r"""\\?<opencode:tool\s+name=["'](docparse_\w+)["']\s*\\?>(.*?)\\?</opencode:tool\\?>""",
-    re.S,
+    r"""\\?<opencode:tool\s+name=["'](\w+)["']\s*\\?>(.*?)\\?</opencode:tool\\?>""",
+    re.DOTALL,
 )
 
 
@@ -27,9 +29,20 @@ def parse_reply(request, text):
     result = {"id": request["id"]}
     if "<opencode:" not in text.lower() and "</opencode:" not in text.lower():
         return {**result, "text": text}
-    fenced = re.fullmatch(r"```(?:xml|html|text)?\s*\n(.*?)\n```", text, re.S)
+    fenced = re.fullmatch(r"```(?:xml|html|text|json)?\s*\n(.*?)\n```", text, re.DOTALL)
     m = BLOCK.fullmatch(fenced[1].strip() if fenced else text)
-    if not m or m[1] not in request["tools"] or m[1][9:] not in TOOLS:
+    if request.get("project"):
+        if not m or m[1] not in NATIVE or m[1] not in request["tools"]:
+            raise ValueError("Expected one available OpenCode coding tool block.")
+        args = json.loads(m[2])
+        validate(request["project"], m[1], args)
+        return {**result, "tool": m[1], "args": args}
+    if (
+        not m
+        or not m[1].startswith("docparse_")
+        or m[1] not in request["tools"]
+        or m[1][9:] not in TOOLS
+    ):
         raise ValueError(
             "Only one complete DocParse tool block is allowed. Remove surrounding prose."
         )
@@ -78,7 +91,7 @@ def submit(folder, request, text):
         tmp.unlink()
 
 
-def setup(folder, root):
+def setup(folder, root, coding=False):
     provider = Path(__file__).with_name("relay") / "provider.mjs"
     server = {
         "type": "local",
@@ -104,19 +117,35 @@ def setup(folder, root):
         },
         "mcp": {"servers": {"docparse": server}},
     }
+    if coding:
+        del config["mcp"]
+        config["agents"] = {
+            "webagent-code": {
+                "description": "Reviewed coding relay",
+                "permissions": [{"action": "*", "resource": "*", "effect": "deny"}]
+                + [
+                    {"action": name, "resource": "*", "effect": "allow"}
+                    for name in NATIVE
+                ],
+            }
+        }
     (folder / "opencode.json").write_text(json.dumps(config))
 
 
-def command(question, session):
+def command(question, session, coding=False):
     args = [
         "run",
         "--standalone",
         "--format",
         "json",
         "--agent",
-        "notes",
+        "webagent-code" if coding else "notes",
         "-m",
         "webagent/relay",
     ]
-    args += ["--session", session] if session else ["--title", "Document study"]
+    args += (
+        ["--session", session]
+        if session
+        else ["--title", "Coding relay" if coding else "Document study"]
+    )
     return args + ["--", question]

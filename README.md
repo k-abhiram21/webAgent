@@ -119,7 +119,7 @@ For a new installation, put `tadpole-0.8b-Q4_K_M.gguf` and `mmproj-tadpole-0.8b-
 
 ## WebAgent Relay (manual study mode)
 
-Switch tabs directly or choose **Use in Study relay →** in Documents to bring over the question and select files under the relay root. **Include current document preview** snapshots the filtered documents and approved graph text at **Ask**. This appends them once to the outgoing manual web prompt, leaving the OpenCode command line free of the document body. Uncheck it for a tools-only turn. **Clear paths** clears the tool file selection independently. Check the full outgoing prompt before copying, especially for files outside the tools folder. **Copy in parts…** works on the combined message.
+The **Relay** tab starts in study mode. Switch tabs directly or choose **Use in Study relay →** in Documents to bring over the question and select files under the relay root. **Include current document preview** snapshots the filtered documents and approved graph text at **Ask**. This appends them once to the outgoing manual web prompt, leaving the OpenCode command line free of the document body. Uncheck it for a tools-only turn. **Clear paths** clears the tool file selection independently. Check the full outgoing prompt before copying, especially for files outside the tools folder. **Copy in parts…** works on the combined message.
 
 
 Run `webagent-relay` or `uv run webagent-relay` with the OpenCode v2 CLI installed. Place the panel beside a new chat in a browser you control. No browser extension, browser login credentials or model API key is required by the relay.
@@ -131,7 +131,7 @@ Run `webagent-relay` or `uv run webagent-relay` with the OpenCode v2 CLI install
 
 Shortcuts are window-local. Dragging uses Qt text transfer, so the panel doesn't need to use the regular clipboard for it. Browser support varies. Normal clipboard actions use the shared system clipboard and may appear in clipboard history. Selecting text may also update the primary selection. No clipboard watcher runs. Nothing reads the web page or submits a reply automatically.
 
-Each panel launches OpenCode with a temporary local provider configuration and its own private directory. The provider sends only the six DocParse tools to the study prompt. The panel checks the pending request ID and restricts replies to a single approved document operation or plain text. It cannot authenticate which browser tab supplied manually transferred text. Review paths and contents before approving or sharing them. Vision can take a minute.
+Each panel launches OpenCode with a temporary local provider configuration and its own private directory. In study mode the provider sends only the six DocParse tools to the study prompt. The panel checks the pending request ID and restricts replies to a single approved document operation or plain text. It cannot authenticate which browser tab supplied manually transferred text. Review paths and contents before approving or sharing them. Vision can take a minute.
 
 Normal close clears the temporary exchange directory. A crash can leave temporary files. OpenCode's own session storage and DocParse's cache are separate. Global OpenCode plugins may still load. No global provider configuration is changed. If an exchange is interrupted, start a new chat.
 
@@ -166,11 +166,20 @@ The splitter prefers page, paragraph, line and word boundaries. It keeps source 
 
 The extension requests side panel, Native Messaging and clipboard write permissions. It has no website access, reads no replies and does not send messages. The host serves individual parts from memory over a private runtime socket. Processes running under your Linux account can access the socket during sharing. Close the dialog or click **Stop sharing** to revoke access. The open panel checks for revocation every two seconds. Existing clipboard copies and clipboard history remain. To uninstall, remove the extension and its `org.webagent.queue.json` registration under `~/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts/`.
 
+## Coding mode in the desktop and Brave relay
+
+1. Open **Relay** and select **Coding mode** before asking a question. Choose a trusted project folder. Use **New chat** to unlock the folder and mode after starting a session. Changing mode or folder clears the current draft and sharing.
+2. Optionally enable **Share relay with Brave** and connect the reloaded extension. Ask for a specific result such as "Create calendar.html with write and verify it with glob." Copy the prompt to a fresh web chat. The model should send one XML tool request containing JSON as plain text.
+3. Paste each reply into WebAgent or the sidebar and review it. OpenCode v2.6.6 provides read, glob, grep, write, edit and shell. File changes and shell commands require a separate desktop confirmation even after sidebar review. Inspect the proposed diff or command before approving. Cancel to leave the turn open for another response.
+4. Check each tool result for private data before manually sending it to the same web chat. Submit the final plain-text answer to finish. A plain HTML answer saves nothing. Only a successful native tool result confirms execution.
+
+Use a trusted checkout. OpenCode runs in that directory and can load project configuration. This is not a sandbox. An approved shell command runs as your user, may access files outside the project and can continue after a timeout. Review file paths and secrets before copying anything. File tools require relative paths and reject explicit symlinks. Edits need exact matches and review of existing UTF-8 files is limited to 1 MB. Approval previews cannot prevent concurrent changes by other processes. The sidebar accepts up to 60,000 characters per reply. Start a new session to switch back to DocParse.
+
 ## Study Relay in the Brave sidebar
 
 Reload WebAgent at `brave://extensions` after updating the checkout, then restart the desktop app. The existing Native Messaging registration works if the checkout stayed in place. For a first install, follow the Brave setup above.
 
-1. In **Study relay**, choose your notes folder, check **Share relay with Brave**, and ask a question. You can bring over a filtered preview from Documents first. Close any other shared queue. Leave WebAgent running.
+1. In **Relay** with Coding mode off, choose your notes folder, check **Share relay with Brave**, and ask a question. You can bring over a filtered preview from Documents first. Close any other shared queue. Leave WebAgent running.
 2. Open the extension or click **Connect**. Copy the prompt with **Ctrl+Shift+Y** or drag it to your chat. Long prompts use the 9,800-unit split automatically. Send all parts before reviewing the reply.
 3. Paste the response into **Reply from web chat** and click **Review reply**. Inspect the exact tool name and arguments, especially paths. Edit to invalidate the review. Choose **Approve and run tool** only for a call you intend to run, or **Submit final answer** for a normal response. Each review accepts up to 60,000 characters.
 4. OpenCode runs approved calls through the six DocParse tools. The next outgoing prompt appears automatically. Send it to the same web conversation. Start follow-up questions from the desktop.
