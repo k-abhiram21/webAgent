@@ -119,11 +119,20 @@ const chatLink = (() => {
     localStorage.setItem(key(item),JSON.stringify({id:tab.id,origin:new URL(tab.url).origin,
       path:path(tab.url),fresh:fresh(tab.url),turn:item.turn}));
   }
-  async function active(item) {
+  async function active(item, manualInsert=false) {
     const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
     if(!tab?.url || !["https://chatgpt.com","https://gemini.google.com"].includes(new URL(tab.url).origin))
       throw Error(draftErrors.access);
-    if(!matches(load(item),tab,item.turn)) throw Error("Return to the linked conversation or choose Unlink to switch chats.");
+    const link=load(item);
+    if(!matches(link,tab,item.turn)) {
+      // A manually pasted reply may leave the link at the new-chat URL.
+      // Never redirect an automatic transfer or a different tab.
+      const sameTab=link.fresh && link.id===tab.id && link.origin===new URL(tab.url).origin;
+      const chat=link.origin==="https://gemini.google.com" ? /^\/app\/[a-zA-Z0-9_-]+$/ : /^\/c\/[a-zA-Z0-9_-]+$/;
+      if(!manualInsert || !item.continuation || !sameTab || !chat.test(path(tab.url)) ||
+         !confirm("The linked tab now has a conversation address. Check that this is the same chat. Insert the current result here and update the link?"))
+        throw Error("Return to the linked conversation or choose Unlink to switch chats.");
+    }
     return tab;
   }
   return {active,load,remember,forget,matches};

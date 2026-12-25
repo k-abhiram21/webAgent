@@ -296,7 +296,7 @@ function transfer({retry=false, drag=false, insert=false, deliberate=false, auto
     if (insert) {
       let target;
       if (item.relay) {
-        try { target=await chatLink.active(item); }
+        try { target=await chatLink.active(item,!automatic); }
         catch(e) { return statusLine(e.message,"warn"); }
       }
       if(automatic && (!assist || automatic!==assist || !assisted(item) || document.hidden ||

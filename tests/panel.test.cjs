@@ -243,3 +243,22 @@ test("requests for missing results offer recovery without synthesizing a tool",a
   assert.equal(node("repair").hidden,true);
   assert.equal(node("approve").textContent,"Submit final answer");
 });
+
+test("stale new-chat link requires manual insertion on the same tab and provider",async()=>{
+  const item={id:"queue",session:"ses_test",key:"new",turn:"next",total:1,
+    relay:true,interactive:true,coding:true,continuation:true,status:"Send results to the same chat",text:"result"};
+  const {node,data,tab,drafts}=panel(item);
+  await new Promise(setImmediate);
+  const key="webagent.chat.ses_test";
+  data.set(key,JSON.stringify({id:4,origin:"https://gemini.google.com",path:"/app",fresh:true,turn:"old"}));
+  await node("insert").onclick();
+  assert.equal(drafts.length,0);
+  tab.url="https://gemini.google.com/app/test";
+  tab.id=8;
+  await node("insert").onclick();
+  assert.equal(drafts.length,0);
+  tab.id=4;
+  await node("insert").onclick();
+  assert.deepEqual(drafts,["result"]);
+  assert.equal(JSON.parse(data.get(key)).path,"/app/test");
+});
