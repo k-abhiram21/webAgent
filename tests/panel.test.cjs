@@ -301,8 +301,8 @@ test("a Gemini tab cannot receive a pending ChatGPT result",async()=>{
 });
 
 function allowReads(node,paths){
-  node("autoRead").checked=true;
-  node("autoRead").onchange();
+  node("permission").value="read";
+  node("permission").onchange();
   node("readFiles").value=paths;
 }
 test("opted-in verified ChatGPT reads run once, then draft the result",async()=>{
@@ -318,7 +318,7 @@ test("opted-in verified ChatGPT reads run once, then draft the result",async()=>
     assert.equal(drafts.length,2);
     node("unlink").onclick();
     assert.equal(node("readFiles").value,"");
-    assert.equal(node("autoRead").checked,false);
+    assert.equal(node("permission").value,"manual");
   }
 });
 test("auto-approval rejects unlisted, repaired, repeated and mixed calls",async()=>{
@@ -337,5 +337,28 @@ test("a pasted read stays manual even for a listed file",async()=>{
   allowReads(node,"a");
   node("reply").value=state.reply.text;
   await node("reply").oninput({inputType:"insertFromPaste",target:node("reply")});
+  assert.deepEqual(calls,["review"]);
+});
+
+test("read and write mode forwards only verified file calls and never commands",async()=>{
+  for(const tool of ["read","write","edit","shell","batch",null]){
+    const {node,calls,state,watch}=await startTransfer(tool);
+    node("permission").value="write";
+    node("permission").onchange();
+    node("readFiles").value="a";
+    if(tool==="batch") state.review={args:[{tool:"write",args:{path:"a"}},{tool:"shell",args:{command:"pwd"}}]};
+    await watch();
+    assert.deepEqual(calls,["read","write","edit"].includes(tool)?["review","approve"]:["review"],String(tool));
+  }
+});
+test("lowering permissions during a reply cancels automatic forwarding",async()=>{
+  const {node,calls,watch}=await startTransfer("write");
+  node("permission").value="write";
+  node("permission").onchange();
+  node("readFiles").value="a";
+  const pending=watch();
+  node("permission").value="read";
+  node("permission").onchange();
+  await pending;
   assert.deepEqual(calls,["review"]);
 });

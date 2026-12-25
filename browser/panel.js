@@ -32,22 +32,31 @@ chrome.commands.getAll().then(list => {
 });
 // This opt-in and the verified exchange exist only in this open panel.
 let assist, inserted, imported, pendingDraft;
-function clearReads(){
-  el("autoRead").checked=false;
+function resetPermission(){
+  el("permission").value="manual";
   el("readFiles").value="";
   el("readScope").hidden=true;
 }
-el("autoRead").onchange=()=>{
-  if(!assisted(part) || !el("autoRead").checked) clearReads();
+function level(){
+  const value=el("permission").value;
+  return assisted(part) && ["read","write"].includes(value) ? value : "manual";
+}
+el("permission").onchange=()=>{
+  if(level()==="manual") resetPermission();
   else el("readScope").hidden=false;
   draw();
 };
-function allowedReads(){
-  if(!assisted(part) || !el("autoRead").checked) return new Set();
-  return new Set(el("readFiles").value.split(",").map(s=>s.trim()).filter(Boolean));
+function approvalPolicy(){
+  const current=level();
+  const files=new Set(el("readFiles").value.split(",").map(s=>s.trim()).filter(Boolean));
+  return call=>{
+    if(!files.has(call.args?.path)) return false;
+    if(call.tool==="read") return current!=="manual";
+    return current==="write" && ["write","edit"].includes(call.tool);
+  };
 }
 function stopAssist(){
-  clearReads();
+  resetPermission();
   assist=inserted=imported=pendingDraft=undefined;
   el("automatic").checked=false;
 }
@@ -145,10 +154,11 @@ function draw() {
   el("assist").hidden=!eligible(part) && !assist;
   const manual=manualOnly(part);
   el("readOptions").hidden=!assist || manual;
-  el("autoRead").disabled=busy || !assisted(part);
+  el("permission").disabled=busy || !assisted(part);
   el("assistHelp").textContent=manual
     ? "Gemini · Manual mode. Click Insert into chat for each result. Use Import latest reply or paste the response here."
-    : el("autoRead").checked ? "All other tools need review. You still press Send in ChatGPT."
+    : level()==="write" ? "Reads, writes and edits may go to OpenCode automatically. Watch for native permission prompts. Commands always need review."
+    : level()==="read" ? "Only reads can run automatically. You still press Send in ChatGPT."
     : "ChatGPT only. Review each tool request and press Send yourself. Approved results go into the linked draft.";
   el("automatic").disabled=manual || busy || (!assist && (done || !part?.total || !!el("reply").value || part.summary || part.total>1));
   showReceipt();
@@ -184,7 +194,7 @@ function draw() {
   el("hint").hidden = !part?.interactive;
   el("hint").textContent = part?.summary ? "Import the summary or paste it here. Check that it includes your goal, recent changes and unfinished work." :
     grouping() ? "Check this group before sending it to OpenCode. You can send the combined results afterward." :
-    assisted(part) && inserted?.turn===part?.turn ? (el("autoRead").checked ? "Watching this turn. Only listed reads can run automatically." : "Auto-import is watching this turn. Every tool needs your approval.") :
+    assisted(part) && inserted?.turn===part?.turn ? (level()!=="manual" ? "Watching this turn. Your tool approval settings apply." : "Auto-import is watching this turn. Every tool needs your approval.") :
     assisted(part) && done && !el("reply").value ? "Manual import needed. Use Insert into chat for automatic matching on the next turn." :
     "Import or paste the reply to review it. Nothing runs until you confirm.";
   el("advance").hidden = true;
@@ -707,7 +717,7 @@ async function checkChat(collect) {
   // marker verification and result-drafting chain as a scheduled check.
   const automatic=assisted(item) && inserted?.turn===item.turn;
   const attempt=automatic ? inserted : null;
-  const scope=allowedReads();
+  const permitted=approvalPolicy();
   if(!collect && ((!done && !attempt?.pending) || link?.turn!==item.turn || document.hidden)) return;
   const expected=attempt?.text ?? item.text;
   checking=true;
@@ -769,15 +779,15 @@ async function checkChat(collect) {
     // Manual pastes, corrections, duplicate calls and mixed batches stop here.
     const review=reviewed;
     if(verified && review?.tool && !review.repeat && !review.normalized && !item.failed &&
-        scope.size && imported?.text===review.text && !item.summary && !item.remaining){
+        imported?.text===review.text && !item.summary && !item.remaining){
       const calls=review.tool==="batch" ? review.args : [review];
-      if(calls.length && calls.length<=10 && calls.every(c=>c.tool==="read" && scope.has(c.args.path))){
+      if(calls.length && calls.length<=10 && calls.every(permitted)){
         const active=await chatLink.active(item);
         const focused=(await chrome.windows.getCurrent()).focused;
-        const allowed=allowedReads();
+        const stillPermitted=approvalPolicy();
         if(focused && !document.hidden && !busy && part===item && mode===assist && reviewed===review &&
             imported?.text===review.text && active.id===current.id && active.url===current.url &&
-            calls.every(c=>allowed.has(c.args.path))){
+            calls.every(stillPermitted)){
           await respond(true);
           return;
         }
