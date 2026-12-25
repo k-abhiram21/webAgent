@@ -63,3 +63,14 @@ test("links allow a fresh chat to acquire its ID, then refuse changed tabs and p
   chatLink.forget(item);
   assert.equal(chatLink.load(item),null);
 });
+
+test("summary import restores rendered headings only in checkpoint mode",async()=>{
+  const {answer,inspectChat,read}=fixture();
+  answer.querySelectorAll=()=>[];
+  answer.innerText="Objective\nFix tiles\nNext Move\nTest";
+  assert.equal((await read()).text,answer.innerText);
+  const collect=()=>inspectChat("https://chatgpt.com/c/abc","my prompt",true,true);
+  assert.equal((await collect()).text,"## Objective\nFix tiles\n## Next Move\nTest");
+  answer.innerText+="\n"+xml;
+  assert.equal((await collect()).state,"incomplete");
+});

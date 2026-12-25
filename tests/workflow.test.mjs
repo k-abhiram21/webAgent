@@ -34,3 +34,26 @@ test("brief results keep diagnostics and leave the full transcript intact", () =
     assert.ok(brief.prompt.length<9000 && full.prompt.includes(value));
     assert.deepEqual(brief.conversation.history,full.conversation.history);
 });
+
+import {checkpointPrompt,conversationFingerprint} from "../docparse/relay/prompt.mjs";
+
+test("short checkpoint verifies history and reply, keeps unseen tools and falls back on drift",()=>{
+    const cfg={relay:{promptMode:"conversation"}};
+    const message=(role,text)=>({role,content:[{type:"text",text}]});
+    const user=message("user","original instructions");
+    const reply=message("assistant","file content ".repeat(1100));
+    const prior=renderRelayPrompt({prompt:[user],tools:[{name:"read"}]},cfg).conversation;
+    prior.answer=conversationFingerprint([reply],cfg);
+    const value="begin"+"x".repeat(8500)+"ERROR end";
+    const request=message("user","<template>\n## Objective\n## Next Move\n</template>");
+    const messages=[user,reply,{role:"tool",content:[result(value)]},request];
+    const saved=checkpointPrompt(messages,cfg,prior);
+    assert.ok(saved.sameChat && saved.short.length<9800 && saved.short.includes(value));
+    assert.ok(!saved.short.includes("file content") && saved.full.includes("file content"));
+    assert.ok(saved.full.includes("original instructions"));
+    const drift=checkpointPrompt([message("user","amended"),...messages.slice(1)],cfg,prior);
+    assert.ok(!drift.sameChat && drift.full===drift.short && drift.full.includes("amended"));
+    const changed=checkpointPrompt(messages,cfg,{...prior,answer:null});
+    assert.ok(changed.short.includes("file content"));
+    assert.throws(()=>checkpointPrompt([user],cfg,prior),/normal prompts/);
+});

@@ -68,3 +68,21 @@ def test_full_toggle_and_remaining_require_current_turn(
         assert "error" in queue.handle(
             {"action": action, "turn": turn, "token": review["token"]}
         )
+
+
+def test_full_results_by_default_and_switch_invalidates_review(
+    request_data, tmp_path, monkeypatch, request
+):
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    q = RelayQueue(interactive=True)
+    request.addfinalizer(q.close)
+    q.publish(
+        dict(request_data, preferFull=True, full="a" * 14000, continuation=True),
+        "results",
+    )
+    first = q.handle({"index": 0})
+    assert first["total"] == 2 and first["expanded"] and first["continuation"]
+    token = q.handle({"action": "review", "turn": q.turn, "text": "done"})["token"]
+    brief = q.handle({"action": "expand", "turn": q.turn})
+    assert not brief["expanded"] and brief["total"] == 1
+    assert "error" in q.handle({"action": "approve", "turn": q.turn, "token": token})

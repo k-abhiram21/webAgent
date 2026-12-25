@@ -178,7 +178,7 @@ The host serves individual parts from memory over a private runtime socket. Proc
 
 ## Native OpenCode terminal with Brave
 
-Run `uv sync` after updating, then reload WebAgent 0.11.0 at `brave://extensions`. Keep the existing Brave native host registration. Stop sharing any other queue first.
+Run `uv sync` after updating, then reload WebAgent 0.12.0 at `brave://extensions`. Keep the existing Brave native host registration. Stop sharing any other queue first.
 
 ### Use your normal model picker
 
@@ -208,7 +208,7 @@ Try a read-only task first. For example, type `Find the tests for the progress t
 
 For a larger task, ask the model to find relevant files, read only needed lines, edit each file once and run the project's tests separately. Review changes with `git diff` before keeping them.
 
-- **Long output**. WebAgent shortens large tool updates over 9,000 characters, keeping beginnings, endings and selected diagnostic lines. **Show full output** restores the result available from OpenCode, which may itself have limits. Choose one version before copying. Request specific lines for omitted details.
+- **Long output**. WebAgent sends the complete results available from OpenCode by default. Ask for a focused range of lines to keep each transfer small. For results over 9,800 UTF-16 units, **Use excerpts instead** can reduce transfers by omitting text. Choose before copying. For exact file edits use the full results. Send each part in order, wait for acknowledgment and import only the final reply.
 - **Large groups**. The terminal relay checks up to 30 independent calls together and forwards at most ten per approval. **Review next group** loads the next requests for inspection. **Use current results only** lets you stop early. Remaining requests are held in memory and dropped on restart or a detected failure. Check which calls succeeded before retrying.
 - **Invalid reply**. Use **Copy a correction request**, send it in the same chat and replace the invalid reply. Literal pasted line breaks and tabs inside JSON strings are flagged for review. Missing quotes and braces require a corrected response.
 - **Chat stopped responding**. Keep OpenCode running. Check the last receipt and ask the chat for only the missing step. Avoid resending completed edits.
@@ -226,11 +226,14 @@ In native terminal mode, run these from the WebAgent checkout, using the same tr
 ```
 
 - **Continue same chat** sends only new turns. Return to the matching web conversation yourself. The sidebar shows the last six characters of the OpenCode session ID. WebAgent cannot check which browser conversation you selected.
-- **Summarize** appears when you run `/compact` in OpenCode or its context estimate reaches the configured threshold. Send the request as directed. Review the Markdown summary and choose **Submit checkpoint**. Summary replies cannot invoke tools. OpenCode stores the checkpoint and keeps recent context. If you compacted manually, type your next question in the terminal.
+- **Summarize** means OpenCode needs a handover, either automatically or after `/compact`. If the sidebar says **Continue same chat**, insert the short request there. It uses the conversation already in that chat and includes new results. If the old chat is unavailable, select **Show full checkpoint request** before transferring, unlink and start a new conversation. If history no longer matches, the relay uses the context OpenCode supplied, which may itself be shortened.
+- **Import summary** retrieves a matching reply for review. Check the goal, unresolved errors and next steps. **Submit checkpoint** accepts text only and unlinks the old tab. No tools run during this step. Open a fresh web chat for the next prompt. If you compacted manually, type your next question in the terminal.
 - **Checkpoint · Start in fresh chat** means open a new web conversation and transfer the prepared prompt. Check private content before sending. A checkpoint is a summary, so verify important details against the files.
 - **Resume** selects the most recently used relay session for this project, or a listed ID. If the web conversation is gone, use `--fresh-chat` to resend the current OpenCode context on the next request. Check the working tree for partial changes before retrying interrupted operations. Unsubmitted replies and browser tabs are not recovered.
 
-The default local window is 32,000 estimated tokens with 25% reserved. Pass `--context` on each launch to change it (16,000–1,000,000). These are local planning settings. A web service may run out of context earlier. Background summaries are disabled so that only foreground requests need manual transfer. Use the launcher for resume so the private provider is configured.
+The relay uses a 128,000-token local window. With OpenCode 2.6.6 default settings, the model picker starts automatic compaction at about 108,800 estimated tokens. The dedicated launcher reserves 25% and disables background summaries. Pass `--context` to the launcher to override its window (16,000–1,000,000). Your normal profile keeps its own settings.
+
+This window controls local history only. WebAgent cannot measure the web chat’s remaining capacity. If the chat starts forgetting details, use `/compact` while it can still summarize them. Keep critical decisions in project files. Review checkpoints because summaries can omit details.
 
 OpenCode retains the conversation in its own storage. WebAgent stores session IDs and message/tool fingerprints under `$XDG_STATE_HOME/webagent/sessions` (by default `~/.local/state/webagent/sessions`). Only sessions indexed by this launcher and still present in OpenCode appear in `--list`.
 

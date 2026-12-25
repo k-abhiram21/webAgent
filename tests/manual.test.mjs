@@ -16,6 +16,7 @@ test("Manual Relay only tightens permissions in relay sessions",async()=>{
     });
     assert.equal(provider.activation,"enabled");
     assert.equal(model.name,"Manual Relay");
+    assert.equal(model.limit.context,128000);
     const select=providerID=>hooks["experimental.model.resolve"]({sessionID:"ses_a",kind:"primary",model:{providerID}});
     const effect=(sessionID,action,effect="allow")=>{
       const e={sessionID,action,effect};

@@ -123,7 +123,7 @@ def main():
     parser.add_argument(
         "--context",
         type=int,
-        default=32000,
+        default=128000,
         help="Local token budget, compact at 75 percent",
     )
     parser.add_argument(

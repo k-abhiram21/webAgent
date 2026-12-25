@@ -101,12 +101,14 @@ function draw() {
   for (const id of ["nav","seek","advance","bar"]) el(id).hidden = relay && part.total <= 1;
   if (!relay || waiting) resetReview(true);
   el("expand").hidden = !part?.canExpand;
-  el("expand").disabled = busy;
-  el("expand").textContent = part?.expanded ? "Show shorter results" : "Results shortened · Show full output";
+  el("expand").disabled = busy || !!el("reply").value || Boolean(progress.seen.size);
+  el("expand").textContent = part?.summary
+    ? (part.expanded ? "Use short request in the same chat" : "Show full checkpoint request")
+    : part?.expanded ? "Use excerpts instead (omits some text)" : "Excerpts only · Restore full output";
   el("remaining").hidden = !grouping() || !!el("reply").value;
   el("remaining").textContent = "Review next group ("+(part?.remaining||0)+" left)";
   el("hint").hidden = !part?.interactive;
-  el("hint").textContent = part?.summary ? "Paste the Markdown summary here. No tools can run." :
+  el("hint").textContent = part?.summary ? "Import the summary or paste it here. Check that it includes your goal, recent changes and unfinished work." :
     grouping() ? "Check this group before sending it to OpenCode. You can send the combined results afterward." :
     "Import or paste the reply to review it. Nothing runs until you confirm.";
   el("advance").hidden = true;
@@ -119,6 +121,7 @@ function draw() {
     if (part.interactive) {
       el("meta").textContent = "OpenCode terminal";
       statusLine(part.status === "Answer received" ? "Turn complete. Ask a follow-up in OpenCode." :
+        part.status.startsWith("Summary submitted") ? "Keep OpenCode open. If you ran /compact yourself, type your next task there." :
         part.status === "Ready" ? "Type your task in OpenCode." : "Check the terminal for permissions, progress and results.");
       return;
     }
@@ -142,12 +145,12 @@ function draw() {
     return;
   }
   const n = part.index + 1;
-  el("part").textContent = done ? "Queue complete" : "Part "+n+" of "+part.total;
+  el("part").textContent = done ? (relay ? "Waiting for your reply" : "Queue complete") : "Part "+n+" of "+part.total;
   if (relay && part.total === 1) el("part").textContent = part.status;
   if (relay && part.total > 1) el("mode").textContent = mode+" · "+part.status;
   el("drag").disabled = busy || progress.seen.has(part.index);
   el("insert").disabled = busy || done || progress.seen.has(part.index);
-  el("insert").textContent = part.total === 1 ? "Insert into chat" : "Insert part "+n+" into chat";
+  el("insert").textContent = part.total === 1 ? (part.summary ? "Insert summary request" : "Insert into chat") : "Insert part "+n+" into chat";
   el("bar").max = part.total;
   el("bar").value = progress.seen.size;
   el("meta").textContent = part.text.length.toLocaleString()+" characters"+(done?" · Recorded":"");
@@ -182,7 +185,7 @@ async function run(fn) {
 }
 async function get(i) {
   const result = await request(i);
-  if(result.id !== part.id || result.turn !== part.turn) throw Error("Queue changed.");
+  if(result.id !== part.id || result.turn !== part.turn || result.key !== part.key) throw Error("Queue changed.");
   return result;
 }
 function syncProgress() {
@@ -201,7 +204,7 @@ function connect() {
     statusLine("Checking desktop connection…","working");
     const first = await request(0);
     if (first.total && !first.key) throw Error("Restart WebAgent to update the bridge.");
-    if (part?.id === first.id && part.turn === first.turn) return statusLine("Still connected. Position kept.");
+    if (part?.id === first.id && part.turn === first.turn && part.key === first.key) return statusLine("Still connected. Position kept.");
     resetReview(true);
     part = first;
     done = false;
@@ -213,11 +216,17 @@ function connect() {
     } else if (first.remaining) {
       statusLine("The previous group finished. Review the next group or share only the results so far.");
     } else if (first.summary) {
-      statusLine("Send the summary request where indicated. Return only the Markdown checkpoint. Tools are disabled.");
+      statusLine(first.continuation
+        ? "OpenCode needs a summary to keep working. Send this in the same chat, then import the summary. No tools run here."
+        : "History changed. Unlink the old tab if shown, then send the supplied context in a fresh chat and import the summary.");
+    } else if (first.checkpoint && !first.continuation) {
+      statusLine("Summary saved. Open a new chat and send this prompt to continue the task.");
     } else if(first.interactive && !first.receipt) {
       statusLine(/fresh/i.test(first.status) ? "Open a new ChatGPT or Gemini chat. Insert the prompt, send it there, then import the reply below." : "Send this update in the same chat, then import the reply below.");
     } else if (first.relay && first.receipt) {
-      statusLine("Send the tool result to the same chat, then import the next reply.");
+      statusLine(first.total>1
+        ? "Send each part in the same chat. Import the reply only after the last part."
+        : "Send the tool result to the same chat, then import the next reply.");
     } else statusLine(first.relay ? "Insert or copy the prompt, then send it in your web chat." : "Copy each part into the same chat, in order.");
   });
 }
@@ -262,7 +271,9 @@ function transfer({retry=false, drag=false, insert=false, deliberate=false} = {}
     if (!drag) progress.last = item.index;
     progress.seen.add(item.index);
     checkpoints.save(part, progress);
-    statusLine(insert ? "Inserted "+number+" of "+item.total+". Check the draft and press Enter to send."
+    statusLine(item.relay && item.total>1 && number<item.total
+      ? (insert ? "Draft inserted. " : drag ? "Drag recorded. " : "Paste this part. ")+"Send part "+number+" now. Wait for acknowledgment, then send the next part. Import only after the last part."
+      : insert ? "Inserted "+number+" of "+item.total+". Check the draft and press Enter to send."
       : drag ? "Recorded drag of part "+number+"."
       : item.relay && item.total === 1
         ? "Prompt copied. Send it in chat, then import the reply below."
@@ -351,6 +362,10 @@ setInterval(async () => {
     if (busy) return;
     if(info.id !== part?.id) throw Error("Queue changed.");
     if (info.turn !== part.turn) await connect();
+    else if (part.relay && part.total && info.expanded!==part.expanded) {
+      part=null;
+      await connect();
+    }
     else if (part.relay) {
       part.receipt = info.receipt;
       part.failed = info.failed;
@@ -358,14 +373,18 @@ setInterval(async () => {
     }
   } catch(e) {
     if (busy) return; // The pending copy checks the queue ID independently.
+    const finished = part?.interactive && part.status==="Answer received";
     part = last = null;
     done = false;
-    statusLine(e.message+" Click Connect to retry.");
+    statusLine(finished
+      ? "Turn complete. Send another task in OpenCode, then click Connect."
+      : e.message+" Click Connect to retry.");
     draw();
   }
 }, 650);
 
 el("reply").oninput = event => {
+  el("expand").disabled = busy || !!event.target.value || Boolean(progress.seen.size);
   drawChat();
   el("remaining").hidden = !grouping() || !!event.target.value;
   resetReview();
@@ -393,12 +412,17 @@ async function respond(approve) {
       : {turn:part.turn, action:"review", text});
     if (approve) {
       if (!result.accepted) throw Error("Reply was not accepted.");
+      if (part.summary) {
+        // Only release the old tab after OpenCode's bridge accepted the checkpoint.
+        chatLink.forget(part);
+      }
       resetReview(true);
       part.total = 0;
       part.status = "Processing reply…";
-      statusLine("Waiting for OpenCode…");
+      statusLine(part.summary ? "Summary submitted. Open a new chat for the next prompt." : "Waiting for OpenCode…");
     } else {
-      statusLine(result.tool ? "Check the tool and arguments below before approving." : "Review the answer, then submit it to OpenCode.");
+      statusLine(part.summary ? "Review the summary. Submitting it unlinks the old chat so you can continue in a new one."
+        : result.tool ? "Check the tool and arguments below before approving." : "Review the answer, then submit it to OpenCode.");
       reviewed = {text, token:result.token, repeat:result.duplicate, tool:result.tool};
       el("result").textContent = result.tool
         ? result.tool+"\n"+JSON.stringify(result.args,null,2)
@@ -441,7 +465,9 @@ el("expand").onclick = () => run(async()=>{
   done=false;
   syncProgress();
   if(progress.seen.size) await resume();
-  statusLine("Check the preview. Send just one version of these results.");
+  statusLine(part.summary
+    ? (part.expanded ? "Full history selected. Check it for private data and send only this version." : "Use this shorter request in the same conversation.")
+    : "Check the preview. Send just one version of these results.");
 });
 el("partial").onclick = ()=>{
   if (busy || !grouping()) return;
@@ -473,7 +499,8 @@ function drawChat() {
   el("provider").textContent=link ? (link.origin==="https://chatgpt.com"?"ChatGPT":"Gemini")+" tab linked" : "";
   el("unlink").disabled=busy;
   el("import").hidden=!enabled || !!el("reply").value;
-  el("import").disabled=busy;
+  el("import").disabled=busy || Boolean(part?.total>1 && !done);
+  el("import").textContent=part?.summary ? "Import summary" : "Import latest reply";
   if(watchTurn!==part?.turn || !enabled || el("reply").value) {
     watchTurn=part?.turn;
     since=Date.now();
@@ -507,7 +534,7 @@ async function checkChat(collect) {
     const tab=await chatLink.active(item);
     if(!valid()) return;
     const [frame]=await chrome.scripting.executeScript({
-      target:{tabId:tab.id},func:inspectChat,args:[tab.url,item.text,collect]
+      target:{tabId:tab.id},func:inspectChat,args:[tab.url,item.text,collect,Boolean(item.summary)]
     });
     const current=await chatLink.active(item);
     if(!valid() || current.id!==tab.id || current.url!==tab.url) return;
@@ -519,6 +546,7 @@ async function checkChat(collect) {
     chatLink.remember(item,current);
     resetReview();
     el("reply").value=result.text;
+    el("expand").disabled=true;
     drawChat();
     stage();
     await respond(false);

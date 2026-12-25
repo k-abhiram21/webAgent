@@ -232,7 +232,12 @@ class Panel(QWidget):
                 )
             except OSError as exc:
                 self.share.setChecked(False)
-                self.note.setText(f"Close any other shared queue before sharing. {exc}")
+                self.note.setText(
+                    "Another window is sharing with Brave. Using Manual Relay? "
+                    "Leave this off and open the WebAgent extension in Brave."
+                    if isinstance(exc, BlockingIOError)
+                    else f"Could not share with Brave. {exc}"
+                )
                 return
             self.bridge.publish(self.req, self.state.text())
         elif self.bridge:

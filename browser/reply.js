@@ -1,6 +1,6 @@
 // Runs in the isolated world of the explicitly granted, foreground chat tab.
 // During status checks only a state and length leave the page.
-async function inspectChat(url, expected, collect) {
+async function inspectChat(url, expected, collect, summary=false) {
   const gem = location.origin === "https://gemini.google.com";
   const current = () => (gem || location.origin === "https://chatgpt.com") &&
     location.href === url && document.visibilityState === "visible";
@@ -36,6 +36,16 @@ async function inspectChat(url, expected, collect) {
     if (!whole || /^(You stopped this response|Something went wrong|Response stopped|Error generating a response)/i.test(whole))
       return {state:"unknown"};
     let text = whole;
+    // Rendered headings lose their Markdown markers in innerText. Only
+    // restore known checkpoint headings and never discard surrounding text.
+    if (summary && !/<\/?opencode:/i.test(whole)) {
+      if (blocks.length===1 && blocks[0].innerText.includes("## Objective")) {
+        const extra=whole.replace(blocks[0].innerText,"").trim();
+        if (/^(?:markdown|md|plaintext)?\s*(?:copy code)?$/i.test(extra))
+          text=blocks[0].querySelector("code")?.innerText || blocks[0].innerText;
+      }
+      text=text.replace(/^(Objective|Requirements|Decisions|Work State|Next Move|Relevant Files|Important Context)[ \t]*$/gm,"## $1");
+    }
     if (/<\/?opencode:/i.test(whole)) {
       if (blocks.length>1) return {state:"ambiguous"};
       if (blocks.length) {

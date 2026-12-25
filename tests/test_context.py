@@ -58,3 +58,18 @@ def test_session_scope(tmp_path, monkeypatch):
         lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(data)),
     )
     assert [f.stem for f in sessions(folder, "opencode", tmp_path)] == ["ses_live"]
+
+
+def test_default_window_and_fenced_summary(tmp_path):
+    setup(tmp_path, tmp_path, coding=True, interactive=True)
+    config = json.loads((tmp_path / "opencode.json").read_text())
+    assert (
+        config["provider"]["webagent"]["models"]["relay"]["limit"]["context"] == 128000
+    )
+    req = {"id": "checkpoint", "summary": True, "prompt": "task"}
+    text = "## Objective\nRestore all levels.\n## Next Move\nRun tests."
+    assert parse_reply(req, "```markdown\n" + text + "\n```")["text"] == text
+    with pytest.raises(ValueError):
+        parse_reply(dict(req, full=text), text)
+    with pytest.raises(ValueError):
+        parse_reply(req, "## Next Move\nInvented task.")

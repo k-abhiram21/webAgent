@@ -46,12 +46,21 @@ def parse_reply(request, text):
         raise ValueError("Enter the reply, not the outgoing prompt.")
     result = {"id": request["id"]}
     if request.get("summary"):
+        fence = re.fullmatch(
+            r"```(?:markdown|md)?[ \t]*\r?\n(.*?)\r?\n```",
+            text,
+            re.IGNORECASE | re.DOTALL,
+        )
+        if fence:
+            text = fence[1].strip()
+        if text in (request["prompt"].strip(), (request.get("full") or "").strip()):
+            raise ValueError("Paste the summary, not the outgoing request.")
         if "<opencode:" in text.lower() or "</opencode:" in text.lower():
             raise ValueError(
                 "A checkpoint cannot run tools. Return only the Markdown summary."
             )
         if not re.search(
-            r"^## (Objective|Requirements|Decisions|Work State|Next Move|Relevant Files|Important Context)\s*$",
+            r"^## Objective\s*$",
             text,
             re.MULTILINE,
         ):
@@ -129,7 +138,7 @@ def submit(folder, request, text):
         tmp.unlink()
 
 
-def setup(folder, root, coding=False, *, interactive=False, context=32000):
+def setup(folder, root, coding=False, *, interactive=False, context=128000):
     provider = Path(__file__).with_name("relay") / "provider.mjs"
     server = {
         "type": "local",

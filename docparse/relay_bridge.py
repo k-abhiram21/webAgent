@@ -20,10 +20,11 @@ class RelayQueue(Queue):
         super().__init__([])
 
     def publish(self, request, status):
-        parts = split_message(request["prompt"]) if request else []
+        expanded = bool(request and request.get("preferFull") and request.get("full"))
+        parts = split_message(request["full" if expanded else "prompt"]) if request else []
         with self.guard:
             self.turn = secrets.token_hex(16)
-            self.expanded = False
+            self.expanded = expanded
             self.request = request
             self.status = status
             self.parts = parts
@@ -57,6 +58,8 @@ class RelayQueue(Queue):
                 "expanded": self.expanded,
                 "remaining": len(current.get("remaining", [])),
                 "summary": bool(current.get("summary")),
+                "continuation": bool(current.get("continuation")),
+                "checkpoint": bool(current.get("checkpoint")),
                 "session": current.get("session"),
                 "budget": current.get("budget"),
                 "turn": self.turn,
@@ -72,6 +75,7 @@ class RelayQueue(Queue):
             if req.get("turn") != self.turn or not self.request or self.approved:
                 return {"error": "This turn is no longer accepting replies."}
             if req.get("action") == "expand" and current.get("full"):
+                self.review = None
                 self.expanded = not self.expanded
                 self.parts = split_message(
                     current["full" if self.expanded else "prompt"]

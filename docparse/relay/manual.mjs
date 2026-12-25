@@ -3,6 +3,8 @@ import {spawn} from "node:child_process";
 import {createInterface} from "node:readline";
 import {manualModel} from "./provider.mjs";
 
+// Local OpenCode bookkeeping only. The web service exposes no token window.
+const localContext=128000;
 const providerID="webagent";
 const providerURL=new URL("./provider.mjs",import.meta.url).href;
 
@@ -29,7 +31,7 @@ function start(python,root) {
         const data=JSON.parse(line);
         if(data.error) return reject(Error(data.error));
         resolve({WEBAGENT_INBOX:data.folder,WEBAGENT_STATE:data.state,
-          WEBAGENT_ROOT:root,WEBAGENT_CONTEXT:"32000"});
+          WEBAGENT_ROOT:root,WEBAGENT_CONTEXT:String(localContext)});
       } catch { stop(); fail(); }
     });
   });
@@ -108,7 +110,7 @@ export function manualPlugin(python) {
       });
       editor.models.update(providerID,"relay",m=>{
         m.name="Manual Relay";
-        m.limit={...m.limit,context:32000,output:8000};
+        m.limit={...m.limit,context:localContext,output:8000};
       });
     });
     await ctx.aisdk.hook("sdk",e=>{
