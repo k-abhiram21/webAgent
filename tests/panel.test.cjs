@@ -141,3 +141,31 @@ test("background windows, streaming replies and inactive mode never collect auto
   assert.deepEqual(calls,[]);
   assert.equal(node("reply").value,"");
 });
+
+test("Check now preserves automatic drafting for the verified turn",async()=>{
+  const {node,item,calls,tick,drafts}=await startTransfer("edit");
+  assert.equal(node("import").textContent,"Check now");
+  await node("import").onclick();
+  assert.deepEqual(calls,["review"]);
+  await node("approve").onclick();
+  results(item);
+  await tick();
+  assert.equal(drafts.length,2);
+});
+
+test("an automatic check explains a paused or mismatched response and recovers on focus",async()=>{
+  const {state,node,watch,calls}=await startTransfer();
+  state.focused=false;
+  await watch();
+  assert.match(node("watch").textContent,/paused/);
+  state.focused=true;
+  const answer=state.reply;
+  state.reply={state:"mismatch"};
+  await watch();
+  assert.match(node("watch").textContent,/doesn’t match/);
+  assert.deepEqual(calls,[]);
+  state.reply=answer;
+  await watch();
+  assert.deepEqual(calls,["review"]);
+  assert.match(node("status").textContent,/Imported automatically/);
+});

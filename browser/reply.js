@@ -27,8 +27,20 @@ async function inspectChat(url, expected, collect, summary=false, exact=false) {
     const user = messages.at(-2);
     if (!user?.[1]) return {state:"unknown"};
     const normalize = text => text.replace(/[\s\u200b]/g,"");
-    const sent = normalize(user[0].innerText.replace(/^You said:?\s*/i,"").replace(/\s*Show more\s*$/i,""));
-    if (exact ? sent!==normalize(expected) : !sent.includes(normalize(expected))) return {state:"mismatch"};
+    // The author container can include a collapse toggle or editing controls.
+    // Compare the entire message, including the unique turn marker, without
+    // counting those controls. Never match an arbitrary child or a prefix.
+    const clean = text => normalize(text.replace(/^You said:?\s*/i,"")
+      .replace(/\s*Show (?:more|less)\s*$/i,""));
+    const sent = clean(user[0].innerText);
+    const wanted = normalize(expected);
+    if (exact ? sent!==wanted : !sent.includes(wanted)) {
+      const copy=user[0].cloneNode?.(true);
+      if(!copy) return {state:"mismatch"};
+      copy.querySelectorAll('button,[role="button"],[aria-hidden="true"],[hidden],svg').forEach(n=>n.remove());
+      const plain=clean(copy.textContent || "");
+      if(exact ? plain!==wanted : !plain.includes(wanted)) return {state:"mismatch"};
+    }
     const root = last[0];
     const body = gem ? root.querySelector("message-content") || root : root;
     const blocks = [...body.querySelectorAll("pre")].filter(visible);

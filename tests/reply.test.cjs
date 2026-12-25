@@ -86,3 +86,17 @@ test("automatic matching requires the current marker and rejects extra prompt te
   turns[0].innerText=prompt;
   assert.equal((await read()).text,xml);
 });
+
+test("a tagged prompt surrounded by chat controls still requires a complete match",async()=>{
+  const {turns,inspectChat}=fixture();
+  const prompt="hello\n\n[WebAgent turn unique]";
+  const read=()=>inspectChat("https://chatgpt.com/c/abc",prompt,true,false,true);
+  turns[0].innerText=prompt+"\nShow less";
+  assert.equal((await read()).state,"ready");
+  turns[0].innerText="You said:\n"+prompt+"\nEdit message\nShow more";
+  let body=prompt;
+  turns[0].cloneNode=()=>({querySelectorAll:()=>[{remove(){}}],textContent:body});
+  assert.equal((await read()).state,"ready");
+  body+=" added text";
+  assert.equal((await read()).state,"mismatch");
+});

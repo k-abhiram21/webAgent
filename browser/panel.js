@@ -139,7 +139,8 @@ function draw() {
   el("hint").hidden = !part?.interactive;
   el("hint").textContent = part?.summary ? "Import the summary or paste it here. Check that it includes your goal, recent changes and unfinished work." :
     grouping() ? "Check this group before sending it to OpenCode. You can send the combined results afterward." :
-    assisted(part) && inserted?.turn===part?.turn ? "Waiting for a matching reply. Every tool needs your approval." :
+    assisted(part) && inserted?.turn===part?.turn ? "Auto-import is watching this turn. Every tool needs your approval." :
+    assisted(part) && done && !el("reply").value ? "Manual import needed. Use Insert into chat for automatic matching on the next turn." :
     "Import or paste the reply to review it. Nothing runs until you confirm.";
   el("advance").hidden = true;
   for (const id of ["copy","retry","advance","drag","back","jump","go"])
@@ -545,7 +546,8 @@ function drawChat() {
   el("unlink").disabled=busy;
   el("import").hidden=!enabled || !!el("reply").value;
   el("import").disabled=busy || Boolean(part?.total>1 && !done);
-  el("import").textContent=part?.summary ? "Import summary" : "Import latest reply";
+  el("import").textContent=part?.summary ? "Import summary" :
+    assisted(part) && inserted?.turn===part?.turn ? "Check now" : "Import latest reply";
   if(watchTurn!==part?.turn || !enabled || el("reply").value) {
     watchTurn=part?.turn;
     since=Date.now();
@@ -597,7 +599,9 @@ async function checkChat(collect) {
   const link=chatLink.load(item);
   if(!collect && (!done || link?.turn!==item.turn || document.hidden)) return;
   const mode=assist;
-  const automatic=!collect && assisted(item) && inserted?.turn===item.turn;
+  // A click while watching is a request to check now. Preserve the same
+  // marker verification and result-drafting chain as a scheduled check.
+  const automatic=assisted(item) && inserted?.turn===item.turn;
   const expected=automatic ? inserted.text : item.text;
   checking=true;
   const valid=()=>part===item && !busy && !el("reply").value &&
@@ -609,25 +613,38 @@ async function checkChat(collect) {
     el("watch").textContent=message;
   };
   try {
-    if(automatic && !(await chrome.windows.getCurrent()).focused) return;
+    if(automatic && !(await chrome.windows.getCurrent()).focused)
+      return show("Auto-import paused. Bring the linked Brave window to the front.");
     if(collect) show("Checking the latest reply…");
     const tab=await chatLink.active(item);
     if(!valid()) return;
-    const [frame]=await chrome.scripting.executeScript({
-      target:{tabId:tab.id},func:inspectChat,args:[tab.url,expected,collect || automatic,Boolean(item.summary),automatic]
-    });
+    const inspect=async (prompt,strict)=>(await chrome.scripting.executeScript({
+      target:{tabId:tab.id},func:inspectChat,args:[tab.url,prompt,collect || automatic,Boolean(item.summary),strict]
+    }))[0]?.result;
+    let result=await inspect(expected,automatic);
+    let verified=automatic;
+    if(collect && automatic && result?.state==="mismatch" && valid()){
+      // Manual recovery can import for review, but never draft from a loose match.
+      verified=false;
+      result=await inspect(item.text,false);
+    }
     const current=await chatLink.active(item);
     if(!valid() || current.id!==tab.id || current.url!==tab.url) return;
-    const result=frame?.result;
     if(!result) throw Error(draftErrors.access);
-    show(replyStatus(result.state,Date.now()-since));
+    if(automatic && result.state!=="ready")
+      show("Auto-import · "+replyStatus(result.state,Date.now()-since));
+    else show(replyStatus(result.state,Date.now()-since));
     if((!collect && !automatic) || result.state!=="ready" || !result.text) return;
     if(result.text.length>el("reply").maxLength) return show(replyStates.large);
     if(automatic && (!(await chrome.windows.getCurrent()).focused || !valid())) return;
-    if(automatic && (await request(null)).turn!==item.turn) return;
+    if(automatic){
+      const live=await request(null);
+      if(live.id!==item.id || live.turn!==item.turn)
+        return show("The OpenCode turn changed. Check the current prompt.");
+    }
     if(!valid()) return;
     chatLink.remember(item,current);
-    imported=automatic ? {turn:item.turn,prompt:expected,text:result.text,tab:current.id,url:current.url} : undefined;
+    imported=verified ? {turn:item.turn,prompt:expected,text:result.text,tab:current.id,url:current.url} : undefined;
     inserted=undefined;
     resetReview();
     el("reply").value=result.text;
@@ -635,9 +652,16 @@ async function checkChat(collect) {
     drawChat();
     stage();
     await respond(false);
+    if(verified && reviewed) statusLine((collect ? "Reply matched. " : "Imported automatically. ")+el("status").textContent);
   } catch(e) {
     show(e.message.includes("linked conversation") ? e.message : draftErrors.access);
   } finally { checking=false; }
 }
 el("import").onclick=()=>checkChat(true);
-setInterval(()=>checkChat(false),2500);
+// Keep the slower status-only cadence outside an opted-in transfer.
+let lastPassiveCheck=0;
+setInterval(()=>{
+  if(!assist && Date.now()-lastPassiveCheck<2500) return;
+  lastPassiveCheck=Date.now();
+  return checkChat(false);
+},750);

@@ -178,7 +178,7 @@ The host serves individual parts from memory over a private runtime socket. Proc
 
 ## Native OpenCode terminal with Brave
 
-Run `uv sync` after updating, then reload WebAgent 0.13.0 at `brave://extensions`. Keep the existing Brave native host registration. Stop sharing any other queue first.
+Run `uv sync` after updating, then reload WebAgent 0.13.1 at `brave://extensions`. Keep the existing Brave native host registration. Stop sharing any other queue first.
 
 ### Use your normal model picker
 
@@ -204,7 +204,7 @@ Tested with OpenCode 2.6.6. This launcher uses a private server and temporary co
 2. Review the draft and send it yourself. Keep the panel and conversation visible. The matching, stable response appears for review automatically. Check every request before clicking **Send to OpenCode**. Reads can expose private data. For edits and shell commands, review the additional OpenCode permission prompt and choose **Allow once** or **Reject**.
 3. Return to Brave. For a successful single-part result, the panel checks the same conversation and previous reply again and fills the empty draft. Read it and press Send. Repeat until you can **Submit final answer**.
 
-Only use this option with project data you trust the site to see. A website can read a draft before you send it. No clipboard, automatic sending or automatic approvals are involved. The toggle applies to the current connected OpenCode session in this panel. Unlink, disconnect, reload or finish to turn it off. Edited replies, duplicate approvals, failed tools, checkpoints, multipart transfers and chat mismatches require manual handling. If the chat collapses a prompt, expand it or use **Import latest reply**. Manual import and paste keep result insertion manual for that round.
+Only use this option with project data you trust the site to see. A website can read a draft before you send it. No clipboard, automatic sending or automatic approvals are involved. The toggle applies to the current connected OpenCode session in this panel. Unlink, disconnect, reload or finish to turn it off. Edited replies, duplicate approvals, failed tools, checkpoints, multipart transfers and chat mismatches require manual handling. If the chat collapses a prompt, expand it or use **Import latest reply**. Use **Check now** to speed up a pending import. A verified match still enables automatic drafting. Pasted or unmatched replies require manual result insertion.
 
 ### First task on an existing project
 
