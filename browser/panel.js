@@ -32,7 +32,22 @@ chrome.commands.getAll().then(list => {
 });
 // This opt-in and the verified exchange exist only in this open panel.
 let assist, inserted, imported, pendingDraft;
+function clearReads(){
+  el("autoRead").checked=false;
+  el("readFiles").value="";
+  el("readScope").hidden=true;
+}
+el("autoRead").onchange=()=>{
+  if(!assisted(part) || !el("autoRead").checked) clearReads();
+  else el("readScope").hidden=false;
+  draw();
+};
+function allowedReads(){
+  if(!assisted(part) || !el("autoRead").checked) return new Set();
+  return new Set(el("readFiles").value.split(",").map(s=>s.trim()).filter(Boolean));
+}
 function stopAssist(){
+  clearReads();
   assist=inserted=imported=pendingDraft=undefined;
   el("automatic").checked=false;
 }
@@ -129,8 +144,11 @@ function draw() {
       part.status==="Answer received" || part.status==="Request withdrawn"))) stopAssist();
   el("assist").hidden=!eligible(part) && !assist;
   const manual=manualOnly(part);
+  el("readOptions").hidden=!assist || manual;
+  el("autoRead").disabled=busy || !assisted(part);
   el("assistHelp").textContent=manual
     ? "Gemini · Manual mode. Click Insert into chat for each result. Use Import latest reply or paste the response here."
+    : el("autoRead").checked ? "All other tools need review. You still press Send in ChatGPT."
     : "ChatGPT only. Review each tool request and press Send yourself. Approved results go into the linked draft.";
   el("automatic").disabled=manual || busy || (!assist && (done || !part?.total || !!el("reply").value || part.summary || part.total>1));
   showReceipt();
@@ -166,7 +184,7 @@ function draw() {
   el("hint").hidden = !part?.interactive;
   el("hint").textContent = part?.summary ? "Import the summary or paste it here. Check that it includes your goal, recent changes and unfinished work." :
     grouping() ? "Check this group before sending it to OpenCode. You can send the combined results afterward." :
-    assisted(part) && inserted?.turn===part?.turn ? "Auto-import is watching this turn. Every tool needs your approval." :
+    assisted(part) && inserted?.turn===part?.turn ? (el("autoRead").checked ? "Watching this turn. Only listed reads can run automatically." : "Auto-import is watching this turn. Every tool needs your approval.") :
     assisted(part) && done && !el("reply").value ? "Manual import needed. Use Insert into chat for automatic matching on the next turn." :
     "Import or paste the reply to review it. Nothing runs until you confirm.";
   el("advance").hidden = true;
@@ -528,7 +546,8 @@ async function respond(approve) {
     } else {
       statusLine(part.summary ? "Review the summary. Submitting it unlinks the old chat so you can continue in a new one."
         : result.tool ? "Check the tool and arguments below before approving." : "Review the answer, then submit it to OpenCode.");
-      reviewed = {text, token:result.token, repeat:result.duplicate, tool:result.tool};
+      reviewed = {text, token:result.token, repeat:result.duplicate, tool:result.tool,
+        args:result.args, normalized:result.normalized};
       el("result").textContent = result.tool
         ? result.tool+"\n"+JSON.stringify(result.args,null,2)
         : part.summary ? "Check the summary before continuing in a fresh chat." : "Final answer · Submit to finish this turn.";
@@ -688,6 +707,7 @@ async function checkChat(collect) {
   // marker verification and result-drafting chain as a scheduled check.
   const automatic=assisted(item) && inserted?.turn===item.turn;
   const attempt=automatic ? inserted : null;
+  const scope=allowedReads();
   if(!collect && ((!done && !attempt?.pending) || link?.turn!==item.turn || document.hidden)) return;
   const expected=attempt?.text ?? item.text;
   checking=true;
@@ -745,6 +765,24 @@ async function checkChat(collect) {
     drawChat();
     stage();
     await respond(false);
+    // Only act on the exact reply that the native parser just validated.
+    // Manual pastes, corrections, duplicate calls and mixed batches stop here.
+    const review=reviewed;
+    if(verified && review?.tool && !review.repeat && !review.normalized && !item.failed &&
+        scope.size && imported?.text===review.text && !item.summary && !item.remaining){
+      const calls=review.tool==="batch" ? review.args : [review];
+      if(calls.length && calls.length<=10 && calls.every(c=>c.tool==="read" && scope.has(c.args.path))){
+        const active=await chatLink.active(item);
+        const focused=(await chrome.windows.getCurrent()).focused;
+        const allowed=allowedReads();
+        if(focused && !document.hidden && !busy && part===item && mode===assist && reviewed===review &&
+            imported?.text===review.text && active.id===current.id && active.url===current.url &&
+            calls.every(c=>allowed.has(c.args.path))){
+          await respond(true);
+          return;
+        }
+      }
+    }
     if(verified && reviewed && !reviewed.needsTool) statusLine((collect ? "Reply matched. " : "Imported automatically. ")+el("status").textContent);
   } catch(e) {
     show(e.message.includes("linked conversation") ? e.message : draftErrors.access);

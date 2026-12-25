@@ -23,7 +23,7 @@ function panel(item) {
       if(req.action==="switch"){
         Object.assign(item,{turn:"new",key:"new",canSwitch:false,text:"full history",switched:true});
       }
-      const response=req.action==="review"?{token:"t",tool:item.tool,args:{path:"a"}}:
+      const response=req.action==="review"?{token:"t",tool:item.tool,args:{path:"a"},...state.review}:
         req.action==="approve"?{accepted:true}:{...item,index:req.index??0};
       queueMicrotask(()=>receive(response));
     }
@@ -298,4 +298,44 @@ test("a Gemini tab cannot receive a pending ChatGPT result",async()=>{
   tab.url="https://gemini.google.com/app";
   await tick();
   assert.equal(drafts.length,1);
+});
+
+function allowReads(node,paths){
+  node("autoRead").checked=true;
+  node("autoRead").onchange();
+  node("readFiles").value=paths;
+}
+test("opted-in verified ChatGPT reads run once, then draft the result",async()=>{
+  for(const tool of ["read","batch"]){
+    const {node,state,calls,watch,tick,item,drafts}=await startTransfer(tool);
+    allowReads(node,"a, src/b");
+    if(tool==="batch") state.review={args:["a","src/b"].map(path=>({tool:"read",args:{path}}))};
+    await watch();
+    await watch();
+    assert.deepEqual(calls,["review","approve"]);
+    results(item);
+    await tick();
+    assert.equal(drafts.length,2);
+    node("unlink").onclick();
+    assert.equal(node("readFiles").value,"");
+    assert.equal(node("autoRead").checked,false);
+  }
+});
+test("auto-approval rejects unlisted, repaired, repeated and mixed calls",async()=>{
+  for(const review of [{tool:"shell"},{tool:"write"},{tool:"edit"},{tool:"grep"},{tool:"glob"},
+      {args:{path:"other"}},{duplicate:true},{normalized:true},{tool:null},
+      {tool:"batch",args:[{tool:"read",args:{path:"a"}},{tool:"write",args:{path:"a"}}]}]){
+    const {node,calls,state,watch}=await startTransfer();
+    allowReads(node,"a");
+    state.review=review;
+    await watch();
+    assert.deepEqual(calls,["review"]);
+  }
+});
+test("a pasted read stays manual even for a listed file",async()=>{
+  const {node,calls,state}=await startTransfer();
+  allowReads(node,"a");
+  node("reply").value=state.reply.text;
+  await node("reply").oninput({inputType:"insertFromPaste",target:node("reply")});
+  assert.deepEqual(calls,["review"]);
 });

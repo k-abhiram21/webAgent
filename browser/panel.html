@@ -23,6 +23,14 @@
   </section>
   <section id="assist" hidden>
     <label><input id="automatic" type="checkbox" aria-describedby="assistHelp">ChatGPT · Auto-import replies and draft results</label>
+    <div id="readOptions" hidden>
+      <label><input id="autoRead" type="checkbox" aria-describedby="readHelp">Auto-approve reads of listed files</label>
+      <div id="readScope" hidden>
+        <label for="readFiles">Project files, separated by commas</label>
+        <input type="text" id="readFiles" autocomplete="off" spellcheck="false" placeholder="README.md, src/main.js">
+        <p id="readHelp">Listed files can appear in ChatGPT before you send. Use trusted files only. An empty list approves nothing.</p>
+      </div>
+    </div>
     <p id="assistHelp">Gemini uses manual transfers. Review tools and press Send yourself.</p>
   </section>
   <div id="receipt" role="status" hidden></div>
