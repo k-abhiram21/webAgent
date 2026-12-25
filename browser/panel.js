@@ -39,15 +39,36 @@ function stopAssist(){
 function eligible(item){
   return item?.interactive && item.coding && item.session && item.relay;
 }
+const chatGPT="https://chatgpt.com";
+const gemini="https://gemini.google.com";
+let activeGemini=false, tabCheck=0;
+function manualOnly(item){
+  return activeGemini || (item?.relay && chatLink.load(item)?.origin===gemini);
+}
+// The tab hint controls the UI only. Recheck the actual destination before
+// every transfer, including when activeTab access was granted after opening.
+async function refreshProvider(){
+  const check=++tabCheck;
+  const [tab]=await chrome.tabs.query({active:true,currentWindow:true}).catch(()=>[]);
+  if(check!==tabCheck) return;
+  const next=tab?.url?.startsWith(gemini+"/") || false;
+  if(next===activeGemini) return;
+  activeGemini=next;
+  if(next && assist){
+    stopAssist();
+    statusLine("Automatic transfers off. Use Insert and Import manually on Gemini.");
+  }
+  draw();
+}
 function assisted(item){
-  return Boolean(assist && eligible(item) && item.id===assist.id && item.session===assist.session);
+  return Boolean(assist && eligible(item) && !manualOnly(item) && item.id===assist.id && item.session===assist.session);
 }
 el("automatic").onchange=()=>{
   stopOrStart(el("automatic").checked);
 };
 function stopOrStart(enabled){
   stopAssist();
-  if(enabled && eligible(part)){
+  if(enabled && eligible(part) && !manualOnly(part)){
     assist={id:part.id,session:part.session};
     el("automatic").checked=true;
     statusLine("Insert the prompt and send it. Keep the linked chat visible. Replies will appear here for approval.");
@@ -107,7 +128,11 @@ function draw() {
   if(!part || (assist && (part.id!==assist.id || (part.total && !assisted(part)) ||
       part.status==="Answer received" || part.status==="Request withdrawn"))) stopAssist();
   el("assist").hidden=!eligible(part) && !assist;
-  el("automatic").disabled=busy || (!assist && (done || !part?.total || !!el("reply").value || part.summary || part.total>1));
+  const manual=manualOnly(part);
+  el("assistHelp").textContent=manual
+    ? "Gemini · Manual mode. Click Insert into chat for each result. Use Import latest reply or paste the response here."
+    : "ChatGPT only. Review each tool request and press Send yourself. Approved results go into the linked draft.";
+  el("automatic").disabled=manual || busy || (!assist && (done || !part?.total || !!el("reply").value || part.summary || part.total>1));
   showReceipt();
   drawChat();
   const saved = part?.total && progress.seen.size;
@@ -234,6 +259,7 @@ async function resume() {
   if (part.index !== target) part = await get(target);
 }
 function connect() {
+  refreshProvider();
   return run(async () => {
     statusLine("Checking desktop connection…","working");
     const first = await request(0);
@@ -299,12 +325,16 @@ function transfer({retry=false, drag=false, insert=false, deliberate=false, auto
         try { target=await chatLink.active(item,!automatic); }
         catch(e) { return statusLine(e.message,"warn"); }
       }
+      if(target && new URL(target.url).origin!==chatGPT){
+        stopAssist();
+        if(automatic) return statusLine("Automatic drafting is only available on ChatGPT.","warn");
+      }
       if(automatic && (!assist || automatic!==assist || !assisted(item) || document.hidden ||
           el("reply").value || !target || target.id!==automatic.tab || target.url!==automatic.url))
         return statusLine("Automatic draft paused. Check the linked chat and insert manually.","warn");
       // A visible, per-turn marker prevents a previous identical prompt from matching.
       const tagged=item.text+"\n\n[WebAgent turn "+crypto.randomUUID().slice(0,12)+"]";
-      const track=assisted(item) && item.total===1 && !item.summary && tagged.length<=9800;
+      const track=target && new URL(target.url).origin===chatGPT && assisted(item) && item.total===1 && !item.summary && tagged.length<=9800;
       const result = await insertDraft(track ? tagged : item.text,target);
       if (target && track && assisted(item) && (result==="ok" || result==="check")) {
         // The editor can re-render before verification. Never write a second
@@ -408,6 +438,10 @@ document.addEventListener("keydown",e=>{
   if(e.target !== el("reply") && e.ctrlKey && e.key==="Enter"){e.preventDefault();copy();}
 });
 let checking=false, watchTurn, since;
+chrome.tabs.onActivated?.addListener(refreshProvider);
+chrome.tabs.onUpdated?.addListener((id,change,tab)=>{
+  if(tab.active && (change.url || change.status==="complete")) refreshProvider();
+});
 connect();
 
 // Drop a revoked preview even when the browser is idle. Never read the clipboard.
@@ -627,7 +661,7 @@ async function draftResults(){
      done || busy || document.hidden || el("reply").value) return;
   try {
     const tab=await chatLink.active(item);
-    if(tab.id!==previous.tab || tab.url!==previous.url || chatLink.load(item)?.turn!==previous.turn)
+    if(new URL(tab.url).origin!==chatGPT || tab.id!==previous.tab || tab.url!==previous.url || chatLink.load(item)?.turn!==previous.turn)
       throw Error("changed");
     const [frame]=await chrome.scripting.executeScript({
       target:{tabId:tab.id},func:inspectChat,args:[tab.url,previous.prompt,true,false,true]
@@ -648,6 +682,7 @@ async function checkChat(collect) {
   if(checking || busy || !part?.relay || !part.total || grouping() || el("reply").value) return;
   const item=part;
   const link=chatLink.load(item);
+  if(!collect && link?.origin!==chatGPT) return;
   const mode=assist;
   // A click while watching is a request to check now. Preserve the same
   // marker verification and result-drafting chain as a scheduled check.
@@ -669,7 +704,7 @@ async function checkChat(collect) {
       return show("Auto-import paused. Bring the linked Brave window to the front.");
     if(collect) show("Checking the latest reply…");
     const tab=await chatLink.active(item);
-    if(!valid()) return;
+    if(!valid() || ((!collect || automatic) && new URL(tab.url).origin!==chatGPT)) return;
     const inspect=async (prompt,strict)=>(await chrome.scripting.executeScript({
       target:{tabId:tab.id},func:inspectChat,args:[tab.url,prompt,collect || automatic,Boolean(item.summary),strict]
     }))[0]?.result;

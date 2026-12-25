@@ -14,14 +14,14 @@ Use a normal Linux desktop account with [uv](https://docs.astral.sh/uv/) and Pyt
 
 The installer uses the locked Python 3.12 environment in this folder. No sudo is needed. The relay option registers a native host for desktop Brave and a plugin for OpenCode under your user configuration directory. It refuses conflicting files. Keep the folder in place. Before moving it, run `./install.sh --remove-relay` from the original folder, remove the extension in Brave and restart OpenCode when idle. Reinstall from the new folder.
 
-1. Install OpenCode and desktop Brave. At `brave://extensions` enable **Developer mode**, choose **Load unpacked** and select this project's **browser** folder. For an existing copy click **Reload** and check version **0.14.4**.
+1. Install OpenCode and desktop Brave. At `brave://extensions` enable **Developer mode**, choose **Load unpacked** and select this project's **browser** folder. For an existing copy click **Reload** and check version **0.14.5**.
 2. Restart OpenCode when idle. In a trusted project select **Build**, then **/models → WebAgent → Manual Relay**. Try “Read README.md and describe this project in one sentence. Do not edit files.” Leave the desktop app closed.
 3. Open a new ChatGPT or Gemini conversation. Click WebAgent in the toolbar, connect, review the outgoing text and select **Insert into chat**. Press Send in the chat. Import the response, check the file request and choose **Send to OpenCode**. Send the returned file contents only if safe to share. Submit the final answer to finish.
 
 ### Recovery and compatibility
 
 - **Different model selected** — Before sending, choose Manual Relay or use the [dedicated launcher](#dedicated-launcher). Its temporary OpenCode state keeps recent model choices separate while the session database stays in place.
-- **Lost the chat or hit a limit** — On a continuation choose **Switch chat or provider**. Clear any unsent reply first. Review the rebuilt context, which can include private files and tool results from the current OpenCode window. Open a fresh conversation, click WebAgent there and send each part in order. Re-enable automatic transfers when ready. Switching invalidates the old review. It cannot transfer content already removed by compaction. Finish pending tool groups first. For a summary use **Show full checkpoint request**.
+- **Lost the chat or hit a limit** — On a continuation choose **Switch chat or provider**. Clear any unsent reply first. Review the rebuilt context, which can include private files and tool results from the current OpenCode window. Open a fresh conversation, click WebAgent there and send each part in order. On ChatGPT, re-enable automatic transfers when ready. Gemini stays manual. Switching invalidates the old review. It cannot transfer content already removed by compaction. Finish pending tool groups first. For a summary use **Show full checkpoint request**.
 - **Closed OpenCode** — Use `.venv/bin/webagent-code /path/to/project --list`, then `.venv/bin/webagent-code /path/to/project --resume ses_ID --fresh-chat`. Check the file changes and send a follow-up asking what remains. Never blindly repeat a write or command.
 - **Import stalls** — Check the chat before retrying. If already sent, use **Check now**, **Import latest reply** or paste the reply manually. Never resend just because verification is delayed.
 
@@ -197,7 +197,7 @@ Open https://chatgpt.com or https://gemini.google.com/app in Brave and click the
 
 For a relay, select **Import latest reply** when the answer is complete. Check the proposed operations and explicitly submit them. Import only fills the review form. Keep the same conversation open for subsequent tool results. After insertion, the panel checks the linked tab for visible generation controls and a matching prompt. After 90 seconds it suggests checking for a stall. A slow reply can still be working. If the tab changes, return to it or choose **Unlink** to change conversations. Unlink before starting a new chat after a checkpoint.
 
-The panel remembers up to 12 session links locally, including tab number, provider, conversation path and turn ID. No reply text is stored in the link. Status checks run on the foreground linked chat while the panel is waiting. By default only an explicit import returns answer text. The optional automatic mode below also checks completed answers while the linked chat is visible. The site may hide prompts, change its controls or format code differently. When automatic matching fails, use the chat’s **Copy code** for XML or **Copy** for plain text and paste into **Chat reply**. Pasting starts review only. Check the arguments and confirm explicitly. Edits reset the review. Drag and drop works with manual review.
+The panel remembers up to 12 session links locally, including tab number, provider, conversation path and turn ID. No reply text is stored in the link. Status checks run on the foreground linked ChatGPT chat while the panel is waiting. By default only an explicit import returns answer text. The optional automatic mode below also checks completed answers while the linked chat is visible. The site may hide prompts, change its controls or format code differently. When automatic matching fails, use the chat’s **Copy code** for XML or **Copy** for plain text and paste into **Chat reply**. Pasting starts review only. Check the arguments and confirm explicitly. Edits reset the review. Drag and drop works with manual review.
 
 The extension requests side panel, Native Messaging, clipboard write, activeTab and scripting permissions. Clicking the extension grants temporary tab access. Insertion targets only the active ChatGPT or Gemini draft, with no permanent site permissions or automatic sending. Copy and paste may use the system clipboard. Direct insertion uses the editor without touching the clipboard.
 
@@ -205,7 +205,7 @@ The host serves individual parts from memory over a private runtime socket. Proc
 
 ## Native OpenCode terminal with Brave
 
-Run `uv sync` after updating, then reload WebAgent 0.14.4 at `brave://extensions`. Keep the existing Brave native host registration. Stop sharing any other queue first.
+Run `uv sync` after updating, then reload WebAgent 0.14.5 at `brave://extensions`. Keep the existing Brave native host registration. Stop sharing any other queue first.
 
 ### Use your normal model picker
 
@@ -225,9 +225,11 @@ This mode keeps your normal agents, project settings and third-party plugins, in
 4. Check the terminal and the outgoing results before sharing them. Return results to the same web chat until it gives a plain answer. Submit the answer and continue in the terminal. Exit OpenCode to close the queue. After interruption, check the working tree before retrying.
 
 Tested with OpenCode 2.6.6. This launcher uses a private server and temporary configuration without changing global defaults. Normal OpenCode history can persist. Existing project configuration and plugins may still load. Approved shell commands run as your user. Use trusted projects only. Like desktop sharing, the queue is accessible to other processes running as your user.
-### Auto-import replies and draft results
+### ChatGPT · Auto-import replies and draft results
 
-1. Start a Manual Relay task in OpenCode. In the active Brave chat click WebAgent, enable **Auto-import replies and draft results**, then click **Insert into chat**. The panel adds a short random turn marker to prevent an older identical prompt matching.
+Gemini uses manual transfers. Use **Insert into chat** or **Copy prompt** for each outgoing message. After sending, click **Import latest reply** or paste the response into **Chat reply**. Gemini has no background reply checks, turn markers or automatic result drafts.
+
+1. Start a Manual Relay task in OpenCode. In the active ChatGPT tab in Brave click WebAgent, enable **Auto-import replies and draft results**, then click **Insert into chat**. The panel adds a short random turn marker to prevent an older identical prompt matching.
 2. Review the draft and send it yourself. Keep the panel and conversation visible. The matching, stable response appears for review automatically. Check every request before clicking **Send to OpenCode**. Reads can expose private data. For edits and shell commands, review the additional OpenCode permission prompt and choose **Allow once** or **Reject**.
 3. Return to Brave. For a successful single-part result, the panel checks the same conversation and previous reply again and fills the empty draft. Read it and press Send. Repeat until you can **Submit final answer**.
 

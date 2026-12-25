@@ -10,10 +10,10 @@ function panel(item) {
   let receive,clock,watch;
   const calls=[],drafts=[];
   const tab={id:4,url:"https://chatgpt.com/c/test"};
-  const state={focused:true,reply:{state:"ready",text:'<opencode:tool name="read">{"path":"a"}</opencode:tool>'}};
+  const state={inspections:0,focused:true,reply:{state:"ready",text:'<opencode:tool name="read">{"path":"a"}</opencode:tool>'}};
   const scripting={executeScript:async({func,args})=>{
     if(func.name==="fillChatDraft"){drafts.push(args[0]);return [{result:state.insertResult??"ok"}];}
-    return [{result:state.reply}];
+    state.inspections++;return [{result:state.reply}];
   }};
   const data=new Map();
   const port={
@@ -261,4 +261,41 @@ test("stale new-chat link requires manual insertion on the same tab and provider
   await node("insert").onclick();
   assert.deepEqual(drafts,["result"]);
   assert.equal(JSON.parse(data.get(key)).path,"/app/test");
+});
+
+test("Gemini stays manual even when automation was enabled before the tab changed",async()=>{
+  const item={id:"queue",session:"ses_test",key:"initial",turn:"one",total:1,
+    relay:true,interactive:true,coding:true,status:"Start in fresh chat",text:"request",tool:"read"};
+  const {node,tab,state,drafts,watch,calls,tick}=panel(item);
+  await new Promise(setImmediate);
+  node("automatic").checked=true;
+  node("automatic").onchange();
+  tab.url="https://gemini.google.com/app";
+  await node("insert").onclick();
+  assert.deepEqual(drafts,["request"]);
+  assert.equal(node("automatic").checked,false);
+  assert.equal(node("automatic").disabled,true);
+  assert.match(node("assistHelp").textContent,/Manual mode/);
+  tab.url+="/conversation";
+  await watch();
+  assert.equal(state.inspections,0);
+  assert.deepEqual(calls,[]);
+  await node("import").onclick();
+  assert.deepEqual(calls,["review"]);
+  await node("approve").onclick();
+  results(item);
+  await tick();
+  assert.deepEqual(drafts,["request"]);
+  await node("insert").onclick();
+  assert.deepEqual(drafts,["request","result"]);
+});
+
+test("a Gemini tab cannot receive a pending ChatGPT result",async()=>{
+  const {node,tab,item,drafts,watch,tick}=await startTransfer("read");
+  await watch();
+  await node("approve").onclick();
+  results(item);
+  tab.url="https://gemini.google.com/app";
+  await tick();
+  assert.equal(drafts.length,1);
 });
