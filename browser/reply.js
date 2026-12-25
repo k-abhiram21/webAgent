@@ -1,6 +1,6 @@
 // Runs in the isolated world of the explicitly granted, foreground chat tab.
 // During status checks only a state and length leave the page.
-async function inspectChat(url, expected, collect, summary=false) {
+async function inspectChat(url, expected, collect, summary=false, exact=false) {
   const gem = location.origin === "https://gemini.google.com";
   const current = () => (gem || location.origin === "https://chatgpt.com") &&
     location.href === url && document.visibilityState === "visible";
@@ -28,7 +28,7 @@ async function inspectChat(url, expected, collect, summary=false) {
     if (!user?.[1]) return {state:"unknown"};
     const normalize = text => text.replace(/[\s\u200b]/g,"");
     const sent = normalize(user[0].innerText.replace(/^You said:?\s*/i,"").replace(/\s*Show more\s*$/i,""));
-    if (!sent.includes(normalize(expected))) return {state:"mismatch"};
+    if (exact ? sent!==normalize(expected) : !sent.includes(normalize(expected))) return {state:"mismatch"};
     const root = last[0];
     const body = gem ? root.querySelector("message-content") || root : root;
     const blocks = [...body.querySelectorAll("pre")].filter(visible);

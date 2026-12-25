@@ -30,6 +30,30 @@ chrome.commands.getAll().then(list => {
   el("keys").textContent = (shortcut ? shortcut+" copies the next part in Brave. " : "")+"Ctrl+Enter copies inside the panel. Use Enter in Go to to jump." ;
   draw();
 });
+// This opt-in and the verified exchange exist only in this open panel.
+let assist, inserted, imported, pendingDraft;
+function stopAssist(){
+  assist=inserted=imported=pendingDraft=undefined;
+  el("automatic").checked=false;
+}
+function eligible(item){
+  return item?.interactive && item.coding && item.session && item.relay;
+}
+function assisted(item){
+  return Boolean(assist && eligible(item) && item.id===assist.id && item.session===assist.session);
+}
+el("automatic").onchange=()=>{
+  stopOrStart(el("automatic").checked);
+};
+function stopOrStart(enabled){
+  stopAssist();
+  if(enabled && eligible(part)){
+    assist={id:part.id,session:part.session};
+    el("automatic").checked=true;
+    statusLine("Insert the prompt and send it. Keep the linked chat visible. Replies will appear here for approval.");
+  } else statusLine("Automatic transfers off. Use Insert and Import manually.");
+  draw();
+}
 let sequence = Promise.resolve();
 function request(index) {
   const response = sequence.then(() => send(index));
@@ -79,6 +103,11 @@ function grouping() {
   return part?.total && part.remaining && partialTurn !== part.turn;
 }
 function draw() {
+  // The native queue briefly has no session while OpenCode runs tools.
+  if(!part || (assist && (part.id!==assist.id || (part.total && !assisted(part)) ||
+      part.status==="Answer received" || part.status==="Request withdrawn"))) stopAssist();
+  el("assist").hidden=!eligible(part) && !assist;
+  el("automatic").disabled=busy || (!assist && (done || !part?.total || !!el("reply").value || part.summary || part.total>1));
   showReceipt();
   drawChat();
   const saved = part?.total && progress.seen.size;
@@ -110,6 +139,7 @@ function draw() {
   el("hint").hidden = !part?.interactive;
   el("hint").textContent = part?.summary ? "Import the summary or paste it here. Check that it includes your goal, recent changes and unfinished work." :
     grouping() ? "Check this group before sending it to OpenCode. You can send the combined results afterward." :
+    assisted(part) && inserted?.turn===part?.turn ? "Waiting for a matching reply. Every tool needs your approval." :
     "Import or paste the reply to review it. Nothing runs until you confirm.";
   el("advance").hidden = true;
   for (const id of ["copy","retry","advance","drag","back","jump","go"])
@@ -239,7 +269,7 @@ function writeClipboard(text) {
   try { return document.execCommand("copy"); }
   finally { field.remove(); }
 }
-function transfer({retry=false, drag=false, insert=false, deliberate=false} = {}) {
+function transfer({retry=false, drag=false, insert=false, deliberate=false, automatic} = {}) {
   if (grouping()) return statusLine("Review the next group or choose Use current results only.");
   if (!part?.total || (retry && last == null) || (done && !retry && !deliberate)) return;
   if (!busy) statusLine(insert ? "Inserting into chat…" : drag ? "Recording drag…" : "Copying… Wait for confirmation.", "working");
@@ -257,7 +287,14 @@ function transfer({retry=false, drag=false, insert=false, deliberate=false} = {}
         try { target=await chatLink.active(item); }
         catch(e) { return statusLine(e.message,"warn"); }
       }
-      const result = await insertDraft(item.text,target);
+      if(automatic && (!assist || automatic!==assist || !assisted(item) || document.hidden ||
+          el("reply").value || !target || target.id!==automatic.tab || target.url!==automatic.url))
+        return statusLine("Automatic draft paused. Check the linked chat and insert manually.","warn");
+      // A visible, per-turn marker prevents a previous identical prompt from matching.
+      const tagged=item.text+"\n\n[WebAgent turn "+crypto.randomUUID().slice(0,12)+"]";
+      const track=assisted(item) && item.total===1 && !item.summary && tagged.length<=9800;
+      const result = await insertDraft(track ? tagged : item.text,target);
+      if(result==="ok" && track) inserted={turn:item.turn,text:tagged};
       if (result==="ok" && target) chatLink.remember(item,target);
       if (result !== "ok") return statusLine(draftErrors[result] || draftErrors.check, "warn");
     } else if (!drag && !writeClipboard(item.text)) {
@@ -273,6 +310,7 @@ function transfer({retry=false, drag=false, insert=false, deliberate=false} = {}
     checkpoints.save(part, progress);
     statusLine(item.relay && item.total>1 && number<item.total
       ? (insert ? "Draft inserted. " : drag ? "Drag recorded. " : "Paste this part. ")+"Send part "+number+" now. Wait for acknowledgment, then send the next part. Import only after the last part."
+      : inserted?.turn && inserted.turn===item.turn && insert ? "Draft ready. Review it and press Send in chat. The reply will appear here automatically."
       : insert ? "Inserted "+number+" of "+item.total+". Check the draft and press Enter to send."
       : drag ? "Recorded drag of part "+number+"."
       : item.relay && item.total === 1
@@ -371,6 +409,7 @@ setInterval(async () => {
       part.failed = info.failed;
       showReceipt();
     }
+    if(pendingDraft) await draftResults();
   } catch(e) {
     if (busy) return; // The pending copy checks the queue ID independently.
     const finished = part?.interactive && part.status==="Answer received";
@@ -384,6 +423,7 @@ setInterval(async () => {
 }, 650);
 
 el("reply").oninput = event => {
+  imported=inserted=undefined;
   el("expand").disabled = busy || !!event.target.value || Boolean(progress.seen.size);
   drawChat();
   el("remaining").hidden = !grouping() || !!event.target.value;
@@ -412,6 +452,11 @@ async function respond(approve) {
       : {turn:part.turn, action:"review", text});
     if (approve) {
       if (!result.accepted) throw Error("Reply was not accepted.");
+      if (assisted(part) && reviewed.tool && !reviewed.repeat && imported?.turn===part.turn &&
+          imported.text===text && !part.summary) pendingDraft=imported;
+      else pendingDraft=undefined;
+      imported=inserted=undefined;
+      if (!reviewed.tool) stopAssist();
       if (part.summary) {
         // Only release the old tab after OpenCode's bridge accepted the checkpoint.
         chatLink.forget(part);
@@ -510,19 +555,53 @@ function drawChat() {
 
 el("unlink").onclick=()=>{
   if(busy || !part) return;
+  stopAssist();
   chatLink.forget(part);
   el("watch").hidden=true;
-  drawChat();
+  draw();
   statusLine("Tab unlinked. Check the active conversation before inserting or importing.");
 };
+
+// A result must follow an approved, matched reply. Never insert on connect,
+// after a reload, into a new chat, or on a different OpenCode session.
+async function draftResults(){
+  if(!pendingDraft || !part?.total || busy || document.hidden) return;
+  const previous=pendingDraft, item=part, mode=assist;
+  if(!(await chrome.windows.getCurrent()).focused || pendingDraft!==previous || item!==part) return;
+  pendingDraft=undefined;
+  if(!assisted(item) || item.turn===previous.turn || !item.continuation ||
+     !item.receipt || item.failed || item.summary || item.remaining || item.total!==1 ||
+     done || busy || document.hidden || el("reply").value) return;
+  try {
+    const tab=await chatLink.active(item);
+    if(tab.id!==previous.tab || tab.url!==previous.url || chatLink.load(item)?.turn!==previous.turn)
+      throw Error("changed");
+    const [frame]=await chrome.scripting.executeScript({
+      target:{tabId:tab.id},func:inspectChat,args:[tab.url,previous.prompt,true,false,true]
+    });
+    if(item!==part || busy || done || assist!==mode || el("reply").value) return;
+    if(frame?.result?.state!=="ready" || frame.result.text!==previous.text ||
+       !(await chrome.windows.getCurrent()).focused) throw Error("changed");
+    if(item!==part || busy || done || assist!==mode) return;
+    mode.tab=previous.tab;
+    mode.url=previous.url;
+    await transfer({insert:true,automatic:mode});
+  } catch {
+    if(item===part) statusLine("Draft paused. Return to the linked chat and insert the results manually.","warn");
+  }
+}
 
 async function checkChat(collect) {
   if(checking || busy || !part?.relay || !part.total || grouping() || el("reply").value) return;
   const item=part;
   const link=chatLink.load(item);
   if(!collect && (!done || link?.turn!==item.turn || document.hidden)) return;
+  const mode=assist;
+  const automatic=!collect && assisted(item) && inserted?.turn===item.turn;
+  const expected=automatic ? inserted.text : item.text;
   checking=true;
   const valid=()=>part===item && !busy && !el("reply").value &&
+    (!automatic || (mode===assist && inserted?.turn===item.turn && !document.hidden)) &&
     JSON.stringify(chatLink.load(item))===JSON.stringify(link);
   const show=message=>{
     if(!valid()) return;
@@ -530,20 +609,26 @@ async function checkChat(collect) {
     el("watch").textContent=message;
   };
   try {
+    if(automatic && !(await chrome.windows.getCurrent()).focused) return;
     if(collect) show("Checking the latest reply…");
     const tab=await chatLink.active(item);
     if(!valid()) return;
     const [frame]=await chrome.scripting.executeScript({
-      target:{tabId:tab.id},func:inspectChat,args:[tab.url,item.text,collect,Boolean(item.summary)]
+      target:{tabId:tab.id},func:inspectChat,args:[tab.url,expected,collect || automatic,Boolean(item.summary),automatic]
     });
     const current=await chatLink.active(item);
     if(!valid() || current.id!==tab.id || current.url!==tab.url) return;
     const result=frame?.result;
     if(!result) throw Error(draftErrors.access);
     show(replyStatus(result.state,Date.now()-since));
-    if(!collect || result.state!=="ready" || !result.text) return;
+    if((!collect && !automatic) || result.state!=="ready" || !result.text) return;
     if(result.text.length>el("reply").maxLength) return show(replyStates.large);
+    if(automatic && (!(await chrome.windows.getCurrent()).focused || !valid())) return;
+    if(automatic && (await request(null)).turn!==item.turn) return;
+    if(!valid()) return;
     chatLink.remember(item,current);
+    imported=automatic ? {turn:item.turn,prompt:expected,text:result.text,tab:current.id,url:current.url} : undefined;
+    inserted=undefined;
     resetReview();
     el("reply").value=result.text;
     el("expand").disabled=true;

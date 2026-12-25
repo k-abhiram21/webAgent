@@ -74,3 +74,15 @@ test("summary import restores rendered headings only in checkpoint mode",async()
   answer.innerText+="\n"+xml;
   assert.equal((await collect()).state,"incomplete");
 });
+
+test("automatic matching requires the current marker and rejects extra prompt text",async()=>{
+  const {turns,inspectChat}=fixture();
+  const prompt="hello\n\n[WebAgent turn unique]";
+  const read=()=>inspectChat("https://chatgpt.com/c/abc",prompt,true,false,true);
+  for(const old of ["hello",prompt+" extra",prompt.replace("unique","earlier")]){
+    turns[0].innerText=old;
+    assert.equal((await read()).state,"mismatch");
+  }
+  turns[0].innerText=prompt;
+  assert.equal((await read()).text,xml);
+});

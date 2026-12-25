@@ -7,25 +7,34 @@ const fs=require("node:fs");
 function panel(item) {
   const elements={};
   const node=id=>elements[id]??={value:"",textContent:"",children:[],setAttribute(){},scrollIntoView(){}};
-  let receive,clock;
+  let receive,clock,watch;
+  const calls=[],drafts=[];
+  const tab={id:4,url:"https://chatgpt.com/c/test"};
+  const state={focused:true,reply:{state:"ready",text:'<opencode:tool name="read">{"path":"a"}</opencode:tool>'}};
+  const scripting={executeScript:async({func,args})=>{
+    if(func.name==="fillChatDraft"){drafts.push(args[0]);return [{result:"ok"}];}
+    return [{result:state.reply}];
+  }};
   const data=new Map();
   const port={
     onMessage:{addListener:fn=>receive=fn},onDisconnect:{addListener(){}},
     postMessage(req){
-      const response=req.action==="review"?{token:"t"}:
+      if(req.action) calls.push(req.action);
+      const response=req.action==="review"?{token:"t",tool:item.tool,args:{path:"a"}}:
         req.action==="approve"?{accepted:true}:{...item,index:req.index??0};
       queueMicrotask(()=>receive(response));
     }
   };
   const ctx=vm.createContext({
-    chrome:{commands:{getAll:async()=>[]},runtime:{connectNative:()=>port,onMessage:{addListener(){}}}},
+    crypto:require("node:crypto"),URL,navigator:{locks:{request:async(name,fn)=>fn()}},
+    chrome:{windows:{getCurrent:async()=>({focused:state.focused})},tabs:{query:async()=>[tab]},scripting,commands:{getAll:async()=>[]},runtime:{connectNative:()=>port,onMessage:{addListener(){}}}},
     document:{getElementById:node,body:{classList:{toggle(){}}},addEventListener(){}},
-    setInterval(fn,n){if(n===650)clock=fn;},
+    setInterval(fn,n){if(n===650)clock=fn;else watch=fn;},
     localStorage:{getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)}
   });
-  for(const file of ["progress","reply","panel"])
+  for(const file of ["progress","draft","reply","panel"])
     vm.runInContext(fs.readFileSync(require.resolve("../browser/"+file+".js"),"utf8"),ctx);
-  return {node,data,tick:()=>clock()};
+  return {node,data,tick:()=>clock(),watch:()=>watch(),tab,calls,drafts,state};
 }
 
 test("checkpoint review preserves the link until approved, then guides the fresh start",async()=>{
@@ -55,4 +64,80 @@ test("multipart relay explains the order before allowing import",async()=>{
   assert.equal(node("import").disabled,true);
   assert.match(node("status").textContent,/last part/);
   assert.equal(node("insert").textContent,"Insert part 1 into chat");
+});
+
+async function startTransfer(tool="read"){
+  const item={id:"queue",session:"ses_test",key:"initial",turn:"one",total:1,
+    relay:true,interactive:true,coding:true,status:"Start in fresh chat",text:"request",tool};
+  const p=panel(item);
+  await new Promise(setImmediate);
+  p.node("automatic").checked=true;
+  p.node("automatic").onchange();
+  await p.node("insert").onclick();
+  assert.match(p.drafts[0],/request.*WebAgent turn/s);
+  return {...p,item};
+}
+function results(item) {
+  Object.assign(item,{turn:"two",key:"next",text:"result",receipt:"1 succeeded",
+    continuation:true,status:"Send results to the same chat"});
+}
+for(const tool of ["read","edit","write","shell"])test(tool+" imports for review and drafts once only after approval",async()=>{
+  const {item,node,calls,tick,watch,drafts,state}=await startTransfer(tool);
+  state.reply.text='<opencode:tool name="'+tool+'">{"path":"a"}</opencode:tool>';
+  await watch();
+  await watch();
+  assert.deepEqual(calls,["review"]);
+  assert.equal(node("approve").hidden,false);
+  await node("approve").onclick();
+  assert.deepEqual(calls,["review","approve"]);
+  Object.assign(item,{total:0,turn:"waiting",session:undefined,status:"Check OpenCode"});
+  await tick();
+  Object.assign(item,{total:1,session:"ses_test"});
+  results(item);
+  state.focused=false;
+  await tick();
+  assert.equal(drafts.length,1);
+  state.focused=true;
+  await tick();
+  await tick();
+  assert.equal(drafts.length,2);
+  assert.match(drafts[1],/^result/);
+  item.tool=undefined;
+  state.reply.text="Done.";
+  await watch();
+  assert.equal(node("reply").value,"Done.");
+  assert.deepEqual(calls,["review","approve","review"]);
+});
+test("auto-draft stops on changed chat, session, failed operation or extra part",async()=>{
+  for(const change of ["tab","session","failed","multipart","reply","disable","manual"]){
+    const {node,item,watch,tick,tab,drafts,state}=await startTransfer();
+    await watch();
+    if(change==="manual")node("reply").oninput({target:node("reply")});
+    if(change==="manual")await node("review").onclick();
+    await node("approve").onclick();
+    results(item);
+    if(change==="tab")tab.url+="1";
+    if(change==="session")item.session="ses_B";
+    if(change==="failed")item.failed=true;
+    if(change==="multipart")item.total=2;
+    if(change==="reply")state.reply.text="Different reply";
+    if(change==="disable"){node("automatic").checked=false;node("automatic").onchange();}
+    await tick();
+    assert.equal(drafts.length,1,change);
+  }
+});
+
+test("background windows, streaming replies and inactive mode never collect automatically",async()=>{
+  const {state,node,watch,calls}=await startTransfer();
+  state.focused=false;
+  await watch();
+  state.focused=true;
+  state.reply={state:"generating"};
+  await watch();
+  node("automatic").checked=false;
+  node("automatic").onchange();
+  state.reply={state:"ready",text:"done"};
+  await watch();
+  assert.deepEqual(calls,[]);
+  assert.equal(node("reply").value,"");
 });
