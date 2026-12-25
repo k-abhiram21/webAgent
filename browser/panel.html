@@ -24,17 +24,12 @@
   <section id="assist" hidden>
     <label><input id="automatic" type="checkbox" aria-describedby="assistHelp">ChatGPT · Auto-import replies and draft results</label>
     <div id="readOptions" hidden>
-      <label for="permission">Tool approval</label>
+      <label for="permission">Tool approval · Entire trusted project</label>
       <select id="permission" aria-describedby="assistHelp">
         <option value="manual" selected>Manual only</option>
         <option value="read">Auto-approve reads</option>
         <option value="write">Auto-approve reads and writes</option>
       </select>
-      <div id="readScope" hidden>
-        <label for="readFiles">Project files, separated by commas</label>
-        <input type="text" id="readFiles" autocomplete="off" spellcheck="false" placeholder="README.md, src/main.js">
-        <p id="readHelp">Listed files can appear in ChatGPT before you send. Use trusted files only. An empty list approves nothing.</p>
-      </div>
     </div>
     <p id="assistHelp">Gemini uses manual transfers. Review tools and press Send yourself.</p>
   </section>
@@ -77,7 +72,7 @@
     <button id="approve" hidden></button>
   </section>
   <details><summary>Shortcuts &amp; privacy</summary>
-    <p>Click the extension icon on ChatGPT or Gemini to enable insertion in that tab. Review the draft before sending. Gemini uses manual insert and import. On ChatGPT, WebAgent checks the linked tab for reply status. With automatic transfers on, WebAgent imports the matching reply after insertion and drafts the next result after you approve a tool. Keep private output out of web drafts by leaving this off. You can also paste manually. Nothing runs on paste.</p>
+    <p>Click the extension icon on ChatGPT or Gemini to enable insertion in that tab. Review the draft before sending. Gemini uses manual insert and import. On ChatGPT, WebAgent checks the linked tab for reply status. With automatic transfers on, WebAgent imports the matching reply after insertion and drafts the next result after you approve a tool. Keep private output out of web drafts by leaving this off. You can also paste manually. Pasted replies always require review.</p>
     <p id="keys"></p>
     <p>You send each message in chat. Progress tracks insertions, copies and marked drags. Clipboard history may retain copies.</p>
   </details>

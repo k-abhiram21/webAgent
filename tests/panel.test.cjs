@@ -300,15 +300,14 @@ test("a Gemini tab cannot receive a pending ChatGPT result",async()=>{
   assert.equal(drafts.length,1);
 });
 
-function allowReads(node,paths){
+function allowReads(node){
   node("permission").value="read";
   node("permission").onchange();
-  node("readFiles").value=paths;
 }
 test("opted-in verified ChatGPT reads run once, then draft the result",async()=>{
   for(const tool of ["read","batch"]){
     const {node,state,calls,watch,tick,item,drafts}=await startTransfer(tool);
-    allowReads(node,"a, src/b");
+    allowReads(node);
     if(tool==="batch") state.review={args:["a","src/b"].map(path=>({tool:"read",args:{path}}))};
     await watch();
     await watch();
@@ -317,24 +316,23 @@ test("opted-in verified ChatGPT reads run once, then draft the result",async()=>
     await tick();
     assert.equal(drafts.length,2);
     node("unlink").onclick();
-    assert.equal(node("readFiles").value,"");
     assert.equal(node("permission").value,"manual");
   }
 });
-test("auto-approval rejects unlisted, repaired, repeated and mixed calls",async()=>{
+test("auto-approval rejects out-of-project, repaired, repeated and mixed calls",async()=>{
   for(const review of [{tool:"shell"},{tool:"write"},{tool:"edit"},{tool:"grep"},{tool:"glob"},
-      {args:{path:"other"}},{duplicate:true},{normalized:true},{tool:null},
+      {args:{path:"../other"}},{args:{path:"/etc/hosts"}},{args:{} },{duplicate:true},{normalized:true},{tool:null},
       {tool:"batch",args:[{tool:"read",args:{path:"a"}},{tool:"write",args:{path:"a"}}]}]){
     const {node,calls,state,watch}=await startTransfer();
-    allowReads(node,"a");
+    allowReads(node);
     state.review=review;
     await watch();
     assert.deepEqual(calls,["review"]);
   }
 });
-test("a pasted read stays manual even for a listed file",async()=>{
+test("a pasted read stays manual in project-wide mode",async()=>{
   const {node,calls,state}=await startTransfer();
-  allowReads(node,"a");
+  allowReads(node);
   node("reply").value=state.reply.text;
   await node("reply").oninput({inputType:"insertFromPaste",target:node("reply")});
   assert.deepEqual(calls,["review"]);
@@ -345,7 +343,6 @@ test("read and write mode forwards only verified file calls and never commands",
     const {node,calls,state,watch}=await startTransfer(tool);
     node("permission").value="write";
     node("permission").onchange();
-    node("readFiles").value="a";
     if(tool==="batch") state.review={args:[{tool:"write",args:{path:"a"}},{tool:"shell",args:{command:"pwd"}}]};
     await watch();
     assert.deepEqual(calls,["read","write","edit"].includes(tool)?["review","approve"]:["review"],String(tool));
@@ -355,7 +352,6 @@ test("lowering permissions during a reply cancels automatic forwarding",async()=
   const {node,calls,watch}=await startTransfer("write");
   node("permission").value="write";
   node("permission").onchange();
-  node("readFiles").value="a";
   const pending=watch();
   node("permission").value="read";
   node("permission").onchange();

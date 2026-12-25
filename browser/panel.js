@@ -34,8 +34,6 @@ chrome.commands.getAll().then(list => {
 let assist, inserted, imported, pendingDraft;
 function resetPermission(){
   el("permission").value="manual";
-  el("readFiles").value="";
-  el("readScope").hidden=true;
 }
 function level(){
   const value=el("permission").value;
@@ -43,14 +41,15 @@ function level(){
 }
 el("permission").onchange=()=>{
   if(level()==="manual") resetPermission();
-  else el("readScope").hidden=false;
   draw();
 };
 function approvalPolicy(){
   const current=level();
-  const files=new Set(el("readFiles").value.split(",").map(s=>s.trim()).filter(Boolean));
   return call=>{
-    if(!files.has(call.args?.path)) return false;
+    // Native review has already validated the project root and symlinks.
+    const path=call.args?.path;
+    if(typeof path!=="string" || !path.trim() || path.startsWith("~") ||
+       path.startsWith("/") || path.includes("\\") || path.split("/").includes("..")) return false;
     if(call.tool==="read") return current!=="manual";
     return current==="write" && ["write","edit"].includes(call.tool);
   };
@@ -157,8 +156,8 @@ function draw() {
   el("permission").disabled=busy || !assisted(part);
   el("assistHelp").textContent=manual
     ? "Gemini · Manual mode. Click Insert into chat for each result. Use Import latest reply or paste the response here."
-    : level()==="write" ? "Reads, writes and edits may go to OpenCode automatically. Watch for native permission prompts. Commands always need review."
-    : level()==="read" ? "Only reads can run automatically. You still press Send in ChatGPT."
+    : level()==="write" ? "All project files can reach ChatGPT before you send. OpenCode may ask before writes and edits. Commands require review."
+    : level()==="read" ? "Any project file can appear in ChatGPT before you send. Writes, edits and commands require review."
     : "ChatGPT only. Review each tool request and press Send yourself. Approved results go into the linked draft.";
   el("automatic").disabled=manual || busy || (!assist && (done || !part?.total || !!el("reply").value || part.summary || part.total>1));
   showReceipt();

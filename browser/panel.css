@@ -129,9 +129,8 @@ details p {margin:8px 0}
 #automatic {appearance:auto;width:17px;height:17px;min-height:0;box-shadow:none;margin:0;padding:0;accent-color:var(--accent)}
 #permission {width:100%;min-height:38px;margin-top:5px;padding:6px 10px;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:12px;font:inherit}
 #permission:focus-visible {outline:2px solid var(--focus);outline-offset:2px}
-#readOptions, #readScope {margin-top:9px}
-#readFiles {display:block;width:100%;margin-top:6px;font-size:13px}
-#assistHelp, #readHelp {color:var(--quiet);font-size:12px;margin-top:5px}
+#readOptions {margin-top:9px}
+#assistHelp {color:var(--quiet);font-size:12px;margin-top:5px}
 #hint, #setup p { margin: 0; font-size: 13px; line-height: 1.55 }
 #setup code { display: block; padding: 12px; border-radius: 12px; background: var(--wash); overflow-wrap: anywhere; user-select: all }
 #expand { color: var(--accent); font-size: 13px }
