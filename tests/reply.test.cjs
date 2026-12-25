@@ -126,3 +126,20 @@ test("slow transfers keep specific mismatch and incomplete diagnostics",()=>{
   for(const state of ["mismatch","incomplete"])
     assert.equal(replyStatus(state,120000),replyStatus(state,0));
 });
+
+test("Gemini collapsed query ignores only its duplicate accessibility preview",async()=>{
+  const {turns,inspectChat}=fixture(true);
+  const expected="Read reef.txt next.\n[WebAgent turn 55de1e67-4d4]";
+  const label="You said Read reef…";
+  const read=()=>inspectChat("https://gemini.google.com/app/abc",expected,true,false,true);
+  for(const value of [expected,expected+" extra",expected.replace("reef","tide"),expected.replace("55de","old")]){
+    turns[0].innerText=label+"\n"+value;
+    turns[0].cloneNode=()=>{
+      const copy={textContent:label+value,querySelectorAll:selector=>
+        selector==="h5.cdk-visually-hidden.screen-reader-user-query-label"
+          ? [{remove(){copy.textContent=value;}}] : []};
+      return copy;
+    };
+    assert.equal((await read()).state,value===expected?"ready":"mismatch");
+  }
+});

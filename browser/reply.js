@@ -56,6 +56,10 @@ async function inspectChat(url, expected, collect, summary=false, exact=false) {
       const copy=user[0].cloneNode?.(true);
       if(!copy) return {state:"mismatch"};
       copy.querySelectorAll('button,[role="button"],[aria-hidden="true"],[hidden],svg').forEach(n=>n.remove());
+      // Gemini prepends a second, truncated copy of the prompt for screen
+      // readers, even when the complete message is present below it.
+      if(gem) copy.querySelectorAll("h5.cdk-visually-hidden.screen-reader-user-query-label")
+        .forEach(n=>n.remove());
       const plain=clean(copy.textContent || "");
       if(!matches(plain) && !renderedMatch(plain)) return {state:"mismatch"};
     }
