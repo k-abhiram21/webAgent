@@ -34,12 +34,30 @@ async function inspectChat(url, expected, collect, summary=false, exact=false) {
       .replace(/\s*Show (?:more|less)\s*$/i,""));
     const sent = clean(user[0].innerText);
     const wanted = normalize(expected);
-    if (exact ? sent!==wanted : !sent.includes(wanted)) {
+    // ChatGPT renders fenced examples and inline code in *user* messages.
+    // Account only for delimiters backed by the corresponding DOM code node.
+    const matches = text => exact ? text===wanted : text.includes(wanted);
+    const renderedMatch = text => {
+      if(gem || !expected.includes("`")) return false;
+      const nodes=[...user[0].querySelectorAll("code")];
+      if(!nodes.length) return false;
+      let count=0, valid=true;
+      const rendered=expected.replace(/^```(?:xml)?[ \t]*\r?\n([\s\S]*?)^```[ \t]*\r?$|(?<!`)`([^`\n]+)`(?!`)/gm,
+        (original,block,inline)=>{
+          const node=nodes[count++];
+          const body=block ?? inline;
+          if(!node || Boolean(node.closest("pre"))!==(block!==undefined) ||
+             normalize(node.textContent)!==normalize(body)) valid=false;
+          return body;
+        });
+      return valid && count===nodes.length && text===normalize(rendered);
+    };
+    if (!matches(sent) && !renderedMatch(sent)) {
       const copy=user[0].cloneNode?.(true);
       if(!copy) return {state:"mismatch"};
       copy.querySelectorAll('button,[role="button"],[aria-hidden="true"],[hidden],svg').forEach(n=>n.remove());
       const plain=clean(copy.textContent || "");
-      if(exact ? plain!==wanted : !plain.includes(wanted)) return {state:"mismatch"};
+      if(!matches(plain) && !renderedMatch(plain)) return {state:"mismatch"};
     }
     const root = last[0];
     const body = gem ? root.querySelector("message-content") || root : root;
@@ -120,7 +138,7 @@ const replyStates = {
 };
 
 function replyStatus(state,elapsed) {
-  return elapsed>=90000 && ["waiting","generating","mismatch","incomplete"].includes(state)
+  return elapsed>=90000 && ["waiting","generating"].includes(state)
     ? "Still waiting. Check the chat for an error. Retry only the missing step and keep completed edits."
     : replyStates[state];
 }

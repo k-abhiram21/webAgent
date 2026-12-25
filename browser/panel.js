@@ -7,7 +7,7 @@ function stage() {
   const step = grouping() || reviewed || el("result").textContent ? 2 : done || el("reply").value ? 1 : 0;
   if (part?.relay && part.total && (done || part.total === 1)) {
     el("part").textContent = reviewed
-      ? (reviewed.tool ? "Review tool request" : part.summary ? "Review checkpoint" : "Review final answer")
+      ? (reviewed.tool ? "Review tool request" : reviewed.needsTool ? "Missing tool request" : part.summary ? "Review checkpoint" : "Review final answer")
       : el("result").textContent ? "Check your reply"
       : el("reply").value ? "Reply received"
       : done ? "Waiting for your reply" : part.status;
@@ -22,7 +22,7 @@ function stage() {
   el("review").disabled = busy || !el("reply").value.trim();
   el("review").hidden = Boolean(reviewed);
   el("reply").setAttribute("aria-invalid",String(!reviewed && !!el("result").textContent));
-  el("result").className = reviewed && !reviewed.repeat ? "" : "warn";
+  el("result").className = reviewed && !reviewed.repeat && !reviewed.needsTool ? "" : "warn";
 }
 let port, pending, part, last, busy = false, done = false, shortcut = "";
 chrome.commands.getAll().then(list => {
@@ -456,6 +456,11 @@ el("reply").oninput = event => {
   }
   statusLine(el("reply").value.trim() ? "Reply entered. Review before submitting." : "Paste the response from your chat.");
 };
+// A request for tool output may also be a genuine clarification. Never
+// infer a call from prose or prevent a deliberate plain-text submission.
+function asksForOutput(text) {
+  return /^(?:please\s+|(?:can|could|would) you (?:please )?)?(?:paste|provide|send|share|give me)\b[^.!?\n]{0,80}\b(?:results?|output|contents?)\b/i.test(text.trim());
+}
 async function respond(approve) {
   if (busy || !part?.relay || !part.total) return;
   const text = el("reply").value;
@@ -464,6 +469,8 @@ async function respond(approve) {
   el("reply").readOnly = true;
   el("review").disabled = el("approve").disabled = true;
   try {
+    if (approve && reviewed.needsTool &&
+        !confirm("This sends only the text and ends this turn. No tool will run. Continue?")) return;
     if (approve && reviewed.repeat && !confirm("This reply was already submitted during this session. Submit again?")) return;
     statusLine(approve ? "Submitting to WebAgent…" : "Checking reply…","working");
     const result = await request(approve
@@ -503,6 +510,13 @@ async function respond(approve) {
         const calls=result.tool==="batch"?result.args:[result];
         const changes=calls.some(c=>["write","edit","shell"].includes(c.tool));
         statusLine(changes?"Review the request below, then check each permission in OpenCode. Choose Allow once or Reject.":"These searches and reads run as soon as you send them to OpenCode. Check the paths first.");
+      }
+      if (part.interactive && part.coding && !part.summary && !result.tool && asksForOutput(text)) {
+        reviewed.needsTool=true;
+        statusLine("The chat appears to be waiting for a result. No tool was requested.","warn");
+        el("result").textContent="Copy the correction below and send it in the same chat. Replace this reply with the new XML block, then review it.";
+        el("repair").hidden=false;
+        el("approve").textContent="Finish with text anyway";
       }
       if (reviewed.repeat) el("result").textContent = "Repeated reply. Check the previous turn.\n"+el("result").textContent;
       el("approve").hidden = false;
@@ -568,7 +582,9 @@ el("remaining").onclick = async()=>{
   } catch(e){statusLine(e.message,"warn");}
 };
 el("repair").onclick = ()=>{
-  const correction = part.summary ? "Return only the requested Markdown summary with the ## Objective heading. No tool calls." :
+  const correction = reviewed?.needsTool ?
+    "Your last response asked for output without a tool call. Request the missing operation now in one fenced XML block using the original OpenCode protocol. Do not repeat completed operations. Wait for the actual result." :
+    part.summary ? "Return only the requested Markdown summary with the ## Objective heading. No tool calls." :
     "The reply could not be submitted. Resend only the complete XML code block with valid JSON, escaped newlines and quotes. Use project-relative paths, one change per file and at most ten independent calls. Run shell separately. Do not repeat any earlier successful actions.";
   statusLine(writeClipboard(correction)?"Paste this request into the same chat. Replace the old reply below with its correction.":"Copy failed. Check panel focus and try again.");
 };
@@ -694,7 +710,7 @@ async function checkChat(collect) {
     drawChat();
     stage();
     await respond(false);
-    if(verified && reviewed) statusLine((collect ? "Reply matched. " : "Imported automatically. ")+el("status").textContent);
+    if(verified && reviewed && !reviewed.needsTool) statusLine((collect ? "Reply matched. " : "Imported automatically. ")+el("status").textContent);
   } catch(e) {
     show(e.message.includes("linked conversation") ? e.message : draftErrors.access);
   } finally { checking=false; }

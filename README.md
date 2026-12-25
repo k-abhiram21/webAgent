@@ -14,7 +14,7 @@ Use a normal Linux desktop account with [uv](https://docs.astral.sh/uv/) and Pyt
 
 The installer uses the locked Python 3.12 environment in this folder. No sudo is needed. The relay option registers a native host for desktop Brave and a plugin for OpenCode under your user configuration directory. It refuses conflicting files. Keep the folder in place. Before moving it, run `./install.sh --remove-relay` from the original folder, remove the extension in Brave and restart OpenCode when idle. Reinstall from the new folder.
 
-1. Install OpenCode and desktop Brave. At `brave://extensions` enable **Developer mode**, choose **Load unpacked** and select this project's **browser** folder. For an existing copy click **Reload** and check version **0.14.0**.
+1. Install OpenCode and desktop Brave. At `brave://extensions` enable **Developer mode**, choose **Load unpacked** and select this project's **browser** folder. For an existing copy click **Reload** and check version **0.14.2**.
 2. Restart OpenCode when idle. In a trusted project select **Build**, then **/models → WebAgent → Manual Relay**. Try “Read README.md and describe this project in one sentence. Do not edit files.” Leave the desktop app closed.
 3. Open a new ChatGPT or Gemini conversation. Click WebAgent in the toolbar, connect, review the outgoing text and select **Insert into chat**. Press Send in the chat. Import the response, check the file request and choose **Send to OpenCode**. Send the returned file contents only if safe to share. Submit the final answer to finish.
 
@@ -205,7 +205,7 @@ The host serves individual parts from memory over a private runtime socket. Proc
 
 ## Native OpenCode terminal with Brave
 
-Run `uv sync` after updating, then reload WebAgent 0.14.0 at `brave://extensions`. Keep the existing Brave native host registration. Stop sharing any other queue first.
+Run `uv sync` after updating, then reload WebAgent 0.14.2 at `brave://extensions`. Keep the existing Brave native host registration. Stop sharing any other queue first.
 
 ### Use your normal model picker
 

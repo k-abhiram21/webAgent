@@ -228,3 +228,18 @@ test("resuming in a fresh chat releases the old link even with a tool receipt",a
   assert.equal(node("automatic").checked,false);
   assert.match(node("status").textContent,/new ChatGPT/);
 });
+
+test("requests for missing results offer recovery without synthesizing a tool",async()=>{
+  const {state,node,watch,calls}=await startTransfer(null);
+  state.reply.text="Please paste the result of the start.txt read.";
+  await watch();
+  assert.deepEqual(calls,["review"]);
+  assert.equal(node("part").textContent,"Missing tool request");
+  assert.equal(node("repair").hidden,false);
+  assert.equal(node("approve").textContent,"Finish with text anyway");
+  node("reply").value="LANTERN-CORAL-INDIGO";
+  node("reply").oninput({target:node("reply")});
+  await node("review").onclick();
+  assert.equal(node("repair").hidden,true);
+  assert.equal(node("approve").textContent,"Submit final answer");
+});

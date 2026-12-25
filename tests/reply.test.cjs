@@ -100,3 +100,29 @@ test("a tagged prompt surrounded by chat controls still requires a complete matc
   body+=" added text";
   assert.equal((await read()).state,"mismatch");
 });
+
+test("ChatGPT rendered code must match every original span and the whole marked turn",async()=>{
+  const {turns,inspectChat}=fixture();
+  const marker="[WebAgent turn b319aea2-06f]";
+  const expected=["Example:", "```xml",xml,"```","Treat `pattern` as text.",marker].join("\n");
+  const shown=["You said:","Example:",xml,"Treat pattern as text.",marker,"Show more"].join("\n");
+  const nodes=[{closest:()=>({}),textContent:xml},{closest:()=>null,textContent:"pattern"}];
+  turns[0].querySelectorAll=s=>s==="code"?nodes:[];
+  const read=()=>inspectChat("https://chatgpt.com/c/abc",expected,true,false,true);
+  for(const wrong of [shown.replace(marker,""),shown.replace("pattern","bad"),shown+"extra"]){
+    turns[0].innerText=wrong;
+    assert.equal((await read()).state,"mismatch");
+  }
+  turns[0].innerText=shown;
+  assert.equal((await read()).text,xml);
+  nodes[1].textContent="other";
+  assert.equal((await read()).state,"mismatch");
+  nodes.pop();
+  assert.equal((await read()).state,"mismatch");
+});
+
+test("slow transfers keep specific mismatch and incomplete diagnostics",()=>{
+  const {replyStatus}=fixture();
+  for(const state of ["mismatch","incomplete"])
+    assert.equal(replyStatus(state,120000),replyStatus(state,0));
+});
