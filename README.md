@@ -4,11 +4,30 @@ DocParse extracts text from local documents. Open the desktop app, use the CLI, 
 
 ## First run on Linux
 
-From this checkout, run `uv sync --locked --python 3.12` and then `.venv/bin/webagent --doctor`. The second command checks local files without starting OpenCode, connecting to a browser or changing settings.
+Use a normal Linux desktop account with [uv](https://docs.astral.sh/uv/) and Python 3 on PATH. Extract the source archive into a permanent folder or clone the repository. Open a terminal there. Choose one command.
 
-- **Extract documents** with `.venv/bin/webagent`. The coding section of the report is optional.
-- **Code with a web chat** by following steps 1–2 of [the Brave setup](#brave-document-queue-on-linux) and [the OpenCode setup](#native-opencode-terminal-with-brave). Check the model says **Manual Relay** before submitting a task. The OpenCode plugin handles sharing. Leave the desktop app closed.
-- **If automatic import stalls**, check whether the prompt is already in the chat before retrying. If it was sent, use **Import latest reply** or paste the answer manually. This is a known issue in Brave.
+| Goal | Command | Next step |
+| --- | --- | --- |
+| Extract documents | `./install.sh` | Run `.venv/bin/webagent`, add files and copy the preview. |
+| Also use OpenCode and Brave | `./install.sh --relay` | Follow the three steps below. |
+| Check the current setup | `.venv/bin/webagent --doctor` | Check the paths and extension version shown. |
+
+The installer uses the locked Python 3.12 environment in this folder. No sudo is needed. The relay option registers a native host for desktop Brave and a plugin for OpenCode under your user configuration directory. It refuses conflicting files. Keep the folder in place. Before moving it, run `./install.sh --remove-relay` from the original folder, remove the extension in Brave and restart OpenCode when idle. Reinstall from the new folder.
+
+1. Install OpenCode and desktop Brave. At `brave://extensions` enable **Developer mode**, choose **Load unpacked** and select this project's **browser** folder. For an existing copy click **Reload** and check version **0.14.0**.
+2. Restart OpenCode when idle. In a trusted project select **Build**, then **/models → WebAgent → Manual Relay**. Try “Read README.md and describe this project in one sentence. Do not edit files.” Leave the desktop app closed.
+3. Open a new ChatGPT or Gemini conversation. Click WebAgent in the toolbar, connect, review the outgoing text and select **Insert into chat**. Press Send in the chat. Import the response, check the file request and choose **Send to OpenCode**. Send the returned file contents only if safe to share. Submit the final answer to finish.
+
+### Recovery and compatibility
+
+- **Different model selected** — Before sending, choose Manual Relay or use the [dedicated launcher](#dedicated-launcher). Its temporary OpenCode state keeps recent model choices separate while the session database stays in place.
+- **Lost the chat or hit a limit** — On a continuation choose **Switch chat or provider**. Clear any unsent reply first. Review the rebuilt context, which can include private files and tool results from the current OpenCode window. Open a fresh conversation, click WebAgent there and send each part in order. Re-enable automatic transfers when ready. Switching invalidates the old review. It cannot transfer content already removed by compaction. Finish pending tool groups first. For a summary use **Show full checkpoint request**.
+- **Closed OpenCode** — Use `.venv/bin/webagent-code /path/to/project --list`, then `.venv/bin/webagent-code /path/to/project --resume ses_ID --fresh-chat`. Check the file changes and send a follow-up asking what remains. Never blindly repeat a write or command.
+- **Import stalls** — Check the chat before retrying. If already sent, use **Check now**, **Import latest reply** or paste the reply manually. Never resend just because verification is delayed.
+
+Local test target is CachyOS Linux x86-64 with Python 3.12 and OpenCode 2.6.6. The Ubuntu 22.04 and 24.04 workflow checks installation and offline unit tests with Qt offscreen and Node 24. It does not exercise live web accounts, distro-specific browser packaging or desktop dialogs. Sandboxed browsers, Windows and macOS have no verified native host setup here. Optional vision models are separate downloads.
+
+For local verification run `uv sync --locked --python 3.12`, `QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -q` and `node --test --test-isolation=none tests/*.test.*`. Add `WEBAGENT_E2E=1` to the Python test command for the optional OpenCode tests with OpenCode on PATH.
 
 ## Desktop
 
@@ -166,7 +185,7 @@ The splitter prefers page, paragraph, line and word boundaries. It keeps source 
 
 ## Brave document queue on Linux
 
-1. Run `python3 docparse/bridge.py --install` from the checkout. Repeat after moving the repository. This registers a local Native Messaging host for the WebAgent extension ID in the current user's Brave Stable configuration.
+1. Run `python3 docparse/bridge.py --install` from the checkout. Remove the old registration before moving the repository and register again afterward. This registers a local Native Messaging host for the WebAgent extension ID in the current user's Brave Stable configuration.
 2. Open `brave://extensions`, enable Developer mode, and choose **Load unpacked**. Select the repository's **browser** directory. Pin WebAgent. Reload the extension after updating its files.
 3. In WebAgent select **Copy in parts…**, choose a size and click **Share with Brave**. Keep the dialog open. Sharing freezes that split and makes the queue available to the extension. One queue can be shared at a time.
 4. Click the WebAgent extension icon. Click **Connect** if you opened the panel before sharing. The browser tracks progress independently of the desktop cursor. Reopening restores the first unrecorded part.
@@ -186,7 +205,7 @@ The host serves individual parts from memory over a private runtime socket. Proc
 
 ## Native OpenCode terminal with Brave
 
-Run `uv sync` after updating, then reload WebAgent 0.13.1 at `brave://extensions`. Keep the existing Brave native host registration. Stop sharing any other queue first.
+Run `uv sync` after updating, then reload WebAgent 0.14.0 at `brave://extensions`. Keep the existing Brave native host registration. Stop sharing any other queue first.
 
 ### Use your normal model picker
 
@@ -212,7 +231,7 @@ Tested with OpenCode 2.6.6. This launcher uses a private server and temporary co
 2. Review the draft and send it yourself. Keep the panel and conversation visible. The matching, stable response appears for review automatically. Check every request before clicking **Send to OpenCode**. Reads can expose private data. For edits and shell commands, review the additional OpenCode permission prompt and choose **Allow once** or **Reject**.
 3. Return to Brave. For a successful single-part result, the panel checks the same conversation and previous reply again and fills the empty draft. Read it and press Send. Repeat until you can **Submit final answer**.
 
-Only use this option with project data you trust the site to see. A website can read a draft before you send it. No clipboard, automatic sending or automatic approvals are involved. The toggle applies to the current connected OpenCode session in this panel. Unlink, disconnect, reload or finish to turn it off. Edited replies, duplicate approvals, failed tools, checkpoints, multipart transfers and chat mismatches require manual handling. If the chat collapses a prompt, expand it or use **Import latest reply**. Use **Check now** to speed up a pending import. A verified match still enables automatic drafting. Pasted or unmatched replies require manual result insertion.
+Only use this option with project data you trust the site to see. A website can read a draft before you send it. No clipboard, automatic sending or automatic approvals are involved. The toggle applies to the current connected OpenCode session in this panel. Unlink, disconnect, reload or finish to turn it off. Edited replies, duplicate approvals, failed tools, checkpoints, multipart transfers and chat mismatches require manual handling. If the chat collapses a prompt, expand it or use **Import latest reply**. If the editor changes while WebAgent verifies insertion, the panel keeps watching for the marked message without retrying or recording progress. Send a complete draft once. If the editor stayed empty, toggle automatic transfers off and on to retry. Use **Check now** to speed up a pending import. A verified match still enables automatic drafting. Pasted or unmatched replies require manual result insertion.
 
 ### First task on an existing project
 

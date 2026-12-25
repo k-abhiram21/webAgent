@@ -12,7 +12,7 @@ function panel(item) {
   const tab={id:4,url:"https://chatgpt.com/c/test"};
   const state={focused:true,reply:{state:"ready",text:'<opencode:tool name="read">{"path":"a"}</opencode:tool>'}};
   const scripting={executeScript:async({func,args})=>{
-    if(func.name==="fillChatDraft"){drafts.push(args[0]);return [{result:"ok"}];}
+    if(func.name==="fillChatDraft"){drafts.push(args[0]);return [{result:state.insertResult??"ok"}];}
     return [{result:state.reply}];
   }};
   const data=new Map();
@@ -20,13 +20,16 @@ function panel(item) {
     onMessage:{addListener:fn=>receive=fn},onDisconnect:{addListener(){}},
     postMessage(req){
       if(req.action) calls.push(req.action);
+      if(req.action==="switch"){
+        Object.assign(item,{turn:"new",key:"new",canSwitch:false,text:"full history",switched:true});
+      }
       const response=req.action==="review"?{token:"t",tool:item.tool,args:{path:"a"}}:
         req.action==="approve"?{accepted:true}:{...item,index:req.index??0};
       queueMicrotask(()=>receive(response));
     }
   };
   const ctx=vm.createContext({
-    crypto:require("node:crypto"),URL,navigator:{locks:{request:async(name,fn)=>fn()}},
+    confirm:()=>true,crypto:require("node:crypto"),URL,navigator:{locks:{request:async(name,fn)=>fn()}},
     chrome:{windows:{getCurrent:async()=>({focused:state.focused})},tabs:{query:async()=>[tab]},scripting,commands:{getAll:async()=>[]},runtime:{connectNative:()=>port,onMessage:{addListener(){}}}},
     document:{getElementById:node,body:{classList:{toggle(){}}},addEventListener(){}},
     setInterval(fn,n){if(n===650)clock=fn;else watch=fn;},
@@ -66,11 +69,12 @@ test("multipart relay explains the order before allowing import",async()=>{
   assert.equal(node("insert").textContent,"Insert part 1 into chat");
 });
 
-async function startTransfer(tool="read"){
+async function startTransfer(tool="read",result="ok"){
   const item={id:"queue",session:"ses_test",key:"initial",turn:"one",total:1,
     relay:true,interactive:true,coding:true,status:"Start in fresh chat",text:"request",tool};
   const p=panel(item);
   await new Promise(setImmediate);
+  p.state.insertResult=result;
   p.node("automatic").checked=true;
   p.node("automatic").onchange();
   await p.node("insert").onclick();
@@ -168,4 +172,59 @@ test("an automatic check explains a paused or mismatched response and recovers o
   await watch();
   assert.deepEqual(calls,["review"]);
   assert.match(node("status").textContent,/Imported automatically/);
+});
+
+test("uncertain draft waits for a verified reply, then records once and requires approval",async()=>{
+  const {state,node,watch,calls,data,drafts,item,tick}=await startTransfer("read","check");
+  const ready=state.reply;
+  for(const status of ["waiting","generating","mismatch"]){
+    state.reply={state:status};
+    await watch();
+    assert.equal(data.has("webagent.v1.initial"),false);
+    assert.deepEqual(calls,[]);
+    assert.equal(node("insert").disabled,true);
+  }
+  state.reply=ready;
+  await watch();
+  await watch();
+  assert.deepEqual(calls,["review"]);
+  assert.equal(drafts.length,1);
+  assert.deepEqual(JSON.parse(data.get("webagent.v1.initial")).seen,[0]);
+  await node("approve").onclick();
+  results(item);
+  await tick();
+  assert.equal(drafts.length,2);
+});
+
+test("switch rebuilds the preview and disconnects the old tab and watcher",async()=>{
+  const {node,item,data,calls,watch,tick}=await startTransfer("read","check");
+  item.canSwitch=true;
+  item.turn="other";
+  item.key="other";
+  await tick();
+  await node("switchChat").onclick();
+  await watch();
+  assert.deepEqual(calls,["switch"]);
+  assert.equal(node("automatic").checked,false);
+  assert.equal(node("text").textContent,"full history");
+  assert.equal(data.has("webagent.chat.ses_test"),false);
+});
+
+test("failed or abandoned insertions cannot trigger automatic review",async()=>{
+  for(const result of ["occupied","changed","access","missing","check"]){
+    const {node,watch,calls}=await startTransfer("read",result);
+    if(result==="check")node("unlink").onclick();
+    await watch();
+    assert.deepEqual(calls,[]);
+  }
+});
+
+test("resuming in a fresh chat releases the old link even with a tool receipt",async()=>{
+  const {item,node,data,tick}=await startTransfer();
+  assert.ok(data.has("webagent.chat.ses_test"));
+  Object.assign(item,{key:"fresh",turn:"fresh",continuation:false,receipt:"Read succeeded"});
+  await tick();
+  assert.equal(data.has("webagent.chat.ses_test"),false);
+  assert.equal(node("automatic").checked,false);
+  assert.match(node("status").textContent,/new ChatGPT/);
 });

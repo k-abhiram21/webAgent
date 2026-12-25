@@ -21,7 +21,9 @@ class RelayQueue(Queue):
 
     def publish(self, request, status):
         expanded = bool(request and request.get("preferFull") and request.get("full"))
-        parts = split_message(request["full" if expanded else "prompt"]) if request else []
+        parts = (
+            split_message(request["full" if expanded else "prompt"]) if request else []
+        )
         with self.guard:
             self.turn = secrets.token_hex(16)
             self.expanded = expanded
@@ -54,6 +56,7 @@ class RelayQueue(Queue):
                 "relay": True,
                 "coding": self.coding,
                 "interactive": self.interactive,
+                "canSwitch": bool(current.get("handoff")),
                 "canExpand": bool(current.get("full")),
                 "expanded": self.expanded,
                 "remaining": len(current.get("remaining", [])),
@@ -74,6 +77,23 @@ class RelayQueue(Queue):
                 return {**item, **meta} if item else {"error": "Part unavailable."}
             if req.get("turn") != self.turn or not self.request or self.approved:
                 return {"error": "This turn is no longer accepting replies."}
+            if req.get("action") == "switch" and current.get("handoff"):
+                # Replace the web-side turn, keeping the native request ID.
+                self.parts = split_message(current["handoff"])
+                self.key = fingerprint(self.parts, "relay:" + current["id"])
+                self.turn = secrets.token_hex(16)
+                self.expanded = False
+                self.review = None
+                self.status = "Start in fresh chat"
+                self.request = dict(
+                    current,
+                    prompt=current["handoff"],
+                    handoff=None,
+                    continuation=False,
+                    full=None,
+                    preferFull=False,
+                )
+                return {"switched": True}
             if req.get("action") == "expand" and current.get("full"):
                 self.review = None
                 self.expanded = not self.expanded

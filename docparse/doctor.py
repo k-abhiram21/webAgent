@@ -78,7 +78,7 @@ def doctor():
         ),
         (
             "PDF preview",
-            os.access("/usr/bin/pdftoppm", os.X_OK),
+            shutil.which("pdftoppm"),
             "Install Poppler utilities",
         ),
         (

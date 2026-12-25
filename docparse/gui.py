@@ -372,7 +372,7 @@ class Window(QMainWindow):
                     n = str(page.value())
                     data = subprocess.check_output(
                         [
-                            "/usr/bin/pdftoppm",
+                            "pdftoppm",
                             "-png",
                             "-singlefile",
                             "-scale-to",

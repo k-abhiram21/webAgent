@@ -119,28 +119,42 @@ def fetch(data):
         return client.makefile("rb").read(1024 * 1024)
 
 
-def install():
+def install(action="install"):
     root = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
     folder = root / "BraveSoftware/Brave-Browser/NativeMessagingHosts"
-    folder.mkdir(parents=True, exist_ok=True)
     path = folder / (NAME + ".json")
-    path.write_bytes(
-        encode(
-            {
-                "name": NAME,
-                "description": "WebAgent document queue",
-                "path": str(Path(__file__).resolve()),
-                "type": "stdio",
-                "allowed_origins": [ORIGIN],
-            }
-        )
-    )
+    manifest = {
+        "name": NAME,
+        "description": "WebAgent document queue",
+        "path": str(Path(__file__).resolve()),
+        "type": "stdio",
+        "allowed_origins": [ORIGIN],
+    }
+    if path.is_symlink() or (
+        path.exists()
+        and (not path.is_file() or json.loads(path.read_bytes()) != manifest)
+    ):
+        raise ValueError(f"Refusing to change another native host at {path}")
+    if action == "status":
+        return path.exists()
+    if action == "remove":
+        path.unlink(missing_ok=True)
+        return
+    if not os.access(manifest["path"], os.X_OK):
+        raise ValueError(f"Restore executable permission on {manifest['path']}")
+    if not path.exists():
+        folder.mkdir(parents=True, exist_ok=True)
+        with path.open("xb") as output:
+            output.write(encode(manifest))
     print(path)
 
 
 def main():
     if sys.argv[1:] == ["--install"]:
-        install()
+        try:
+            install()
+        except (OSError, ValueError) as exc:
+            raise SystemExit(str(exc)) from exc
         return
     if sys.argv[1:2] != [ORIGIN]:
         return

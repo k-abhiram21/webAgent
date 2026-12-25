@@ -1,4 +1,5 @@
 import json
+import sys
 
 from docparse.exchange import setup
 from docparse.relay_bridge import RelayQueue
@@ -78,12 +79,15 @@ def test_launcher_limits_model_selection_to_relay(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     monkeypatch.setattr("sys.argv", ["webagent-code", str(tmp_path)])
+    monkeypatch.setattr(terminal.shutil, "which", lambda _: sys.executable)
     launched = []
 
     class Finished:
         returncode = 0
 
         def __init__(self, cmd, cwd, env):
+            assert env["XDG_STATE_HOME"] == env["WEBAGENT_INBOX"] + "/state"
+            assert env["WEBAGENT_STATE"].startswith(str(tmp_path))
             launched.append(json.loads(env["OPENCODE_CONFIG_CONTENT"]))
 
         def poll(self):
@@ -104,3 +108,37 @@ def test_launcher_limits_model_selection_to_relay(tmp_path, monkeypatch):
             "enabled_providers": ["webagent"],
         }
     ]
+
+
+def test_switch_replaces_only_the_browser_turn(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    q = RelayQueue(interactive=True)
+    try:
+        q.publish(
+            {
+                "id": "native",
+                "prompt": "delta",
+                "handoff": "history and delta",
+                "tools": [],
+                "continuation": True,
+            },
+            "Continue",
+        )
+        old = q.turn
+        review = q.handle({"turn": old, "action": "review", "text": "old"})
+        assert q.handle({"turn": old, "action": "switch"})["switched"]
+        current = q.handle({"index": 0})
+        assert current["text"] == "history and delta"
+        assert not current["canSwitch"] and not current["continuation"]
+        assert old != q.turn
+        for turn in (old, q.turn):
+            assert "error" in q.handle(
+                {"turn": turn, "action": "approve", "token": review["token"]}
+            )
+        token = q.handle({"turn": q.turn, "action": "review", "text": "new"})["token"]
+        assert q.handle({"turn": q.turn, "action": "approve", "token": token})[
+            "accepted"
+        ]
+        assert q.take("native") == "new"
+    finally:
+        q.close()

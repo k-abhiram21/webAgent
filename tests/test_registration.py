@@ -124,6 +124,16 @@ def test_ten_reads_without_early_checkpoint(config, monkeypatch, tmp_path):
                 if n:
                     assert f"END {n - 1}" in item["text"]
                     assert "succeeded" in item["receipt"]
+                if n == 1:
+                    assert item["canSwitch"]
+                    assert ask(turn=turn, action="switch")["switched"]
+                    fresh = ask(index=0)
+                    turn = fresh["turn"]
+                    assert not fresh["continuation"] and not fresh["canSwitch"]
+                    parts = [ask(index=i) for i in range(fresh["total"])]
+                    assert len(parts) > 1 and all(p["turn"] == turn for p in parts)
+                    assert "Read ten files." in parts[0]["text"]
+                    assert "END 0" in parts[-1]["text"]
                 reply = (
                     (
                         '<opencode:tool name="read">'
@@ -142,3 +152,26 @@ def test_ten_reads_without_early_checkpoint(config, monkeypatch, tmp_path):
             if proc.poll() is None:
                 proc.terminate()
                 proc.wait(timeout=5)
+
+
+def test_relay_setup_preserves_other_registrations(config):
+    from docparse import bridge, integration
+
+    before = config.read_bytes()
+    integration.configure("install")
+    integration.configure("install")
+    assert bridge.install("status")
+    host = next(config.parents[1].rglob(bridge.NAME + ".json"))
+    original = host.read_bytes()
+    host.write_text("{}")
+    for action in ("install", "remove"):
+        with pytest.raises(ValueError):
+            integration.configure(action)
+        assert host.read_text() == "{}"
+        assert register("status") == "Installed"
+    host.write_bytes(original)
+    integration.configure("remove")
+    integration.configure("remove")
+    assert register("status") == "Not installed"
+    assert not host.exists()
+    assert config.read_bytes() == before

@@ -118,6 +118,8 @@ async function relay(options, summary, env, coding){
         state && results && rendered.isContinuation && prompt.length>9800 ?
         relative(renderRelayPrompt(clean,config,prior,"brief").prompt) : prompt;
     await publish(request,{id,prompt:compact,full:compact!==prompt?prompt:undefined,
+        handoff:state && rendered.isContinuation && !summary && !remaining
+            ? relative(renderRelayPrompt(clean,config).prompt) : undefined,
         preferFull:!summary && compact!==prompt,
         interactive:Boolean(state),outcome,remaining:remaining||undefined,stopped:Boolean(waiting&&!remaining),
         continuation:rendered.isContinuation,

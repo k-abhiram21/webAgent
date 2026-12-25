@@ -129,6 +129,8 @@ function draw() {
   document.body.classList.toggle("relay",relay);
   for (const id of ["nav","seek","advance","bar"]) el(id).hidden = relay && part.total <= 1;
   if (!relay || waiting) resetReview(true);
+  el("switchChat").hidden = !part?.canSwitch;
+  el("switchChat").disabled = busy || !!el("reply").value;
   el("expand").hidden = !part?.canExpand;
   el("expand").disabled = busy || !!el("reply").value || Boolean(progress.seen.size);
   el("expand").textContent = part?.summary
@@ -180,7 +182,8 @@ function draw() {
   if (relay && part.total === 1) el("part").textContent = part.status;
   if (relay && part.total > 1) el("mode").textContent = mode+" · "+part.status;
   el("drag").disabled = busy || progress.seen.has(part.index);
-  el("insert").disabled = busy || done || progress.seen.has(part.index);
+  el("insert").disabled = busy || done || progress.seen.has(part.index) ||
+    Boolean(inserted?.pending && inserted.turn===part.turn);
   el("insert").textContent = part.total === 1 ? (part.summary ? "Insert summary request" : "Insert into chat") : "Insert part "+n+" into chat";
   el("bar").max = part.total;
   el("bar").value = progress.seen.size;
@@ -238,6 +241,13 @@ function connect() {
     if (part?.id === first.id && part.turn === first.turn && part.key === first.key) return statusLine("Still connected. Position kept.");
     resetReview(true);
     part = first;
+    // A resumed session may still point at yesterday's conversation.
+    // Preserve reloads of the same turn, including multipart transfers.
+    if (eligible(first) && first.total && !first.continuation && !first.summary &&
+        /fresh/i.test(first.status) && chatLink.load(first)?.turn!==first.turn) {
+      chatLink.forget(first);
+      stopAssist();
+    }
     done = false;
     syncProgress();
     if (part.total && progress.seen.size) {
@@ -252,7 +262,7 @@ function connect() {
         : "History changed. Unlink the old tab if shown, then send the supplied context in a fresh chat and import the summary.");
     } else if (first.checkpoint && !first.continuation) {
       statusLine("Summary saved. Open a new chat and send this prompt to continue the task.");
-    } else if(first.interactive && !first.receipt) {
+    } else if(first.interactive && (!first.receipt || /fresh/i.test(first.status))) {
       statusLine(/fresh/i.test(first.status) ? "Open a new ChatGPT or Gemini chat. Insert the prompt, send it there, then import the reply below." : "Send this update in the same chat, then import the reply below.");
     } else if (first.relay && first.receipt) {
       statusLine(first.total>1
@@ -276,6 +286,7 @@ function transfer({retry=false, drag=false, insert=false, deliberate=false, auto
   if (!busy) statusLine(insert ? "Inserting into chat…" : drag ? "Recording drag…" : "Copying… Wait for confirmation.", "working");
   return run(() => navigator.locks.request("webagent-transfer", async () => {
     const item = await get(retry ? last : part.index);
+    if (!insert || !assisted(item)) inserted=undefined;
     syncProgress();
     const number = item.index + 1;
     if (progress.seen.has(item.index) && !deliberate) {
@@ -295,8 +306,14 @@ function transfer({retry=false, drag=false, insert=false, deliberate=false, auto
       const tagged=item.text+"\n\n[WebAgent turn "+crypto.randomUUID().slice(0,12)+"]";
       const track=assisted(item) && item.total===1 && !item.summary && tagged.length<=9800;
       const result = await insertDraft(track ? tagged : item.text,target);
-      if(result==="ok" && track) inserted={turn:item.turn,text:tagged};
-      if (result==="ok" && target) chatLink.remember(item,target);
+      if (target && track && assisted(item) && (result==="ok" || result==="check")) {
+        // The editor can re-render before verification. Never write a second
+        // time. Only the complete sent prompt with its marker can confirm it.
+        inserted={turn:item.turn,text:tagged,pending:result==="check"};
+        chatLink.remember(item,target);
+        if (inserted.pending) return statusLine(
+          "Check the draft. If complete, send it once. Watching for the marked message. If empty, turn automatic transfers off and on to retry.","warn");
+      } else if (result==="ok" && target) chatLink.remember(item,target);
       if (result !== "ok") return statusLine(draftErrors[result] || draftErrors.check, "warn");
     } else if (!drag && !writeClipboard(item.text)) {
       statusLine("Copy failed. Focus this panel and try again.");
@@ -425,6 +442,7 @@ setInterval(async () => {
 
 el("reply").oninput = event => {
   imported=inserted=undefined;
+  el("switchChat").disabled = busy || !!event.target.value;
   el("expand").disabled = busy || !!event.target.value || Boolean(progress.seen.size);
   drawChat();
   el("remaining").hidden = !grouping() || !!event.target.value;
@@ -506,7 +524,24 @@ el("review").onclick = () => respond(false);
 el("approve").onclick = () => respond(true);
 
 
+el("switchChat").onclick = () => {
+  if (busy || !part?.canSwitch || el("reply").value) return;
+  if (!confirm("Prepare this session for a new chat? The preview may include private code, previous messages and tool results. Check it before sending. Automatic transfers will turn off.")) return;
+  return run(async()=>{
+    stopAssist();
+    const old=part;
+    const result=await request({turn:old.turn,action:"switch"});
+    if(!result.switched) throw Error("Switch unavailable. Update the relay.");
+    chatLink.forget(old);
+    resetReview(true);
+    part=await request(0);
+    done=false;
+    syncProgress();
+    statusLine("Open a fresh chat in ChatGPT or Gemini. Review the context below and send it in order.");
+  });
+};
 el("expand").onclick = () => run(async()=>{
+  inserted=undefined;
   part = await request({turn:part.turn,action:"expand"});
   done=false;
   syncProgress();
@@ -597,15 +632,16 @@ async function checkChat(collect) {
   if(checking || busy || !part?.relay || !part.total || grouping() || el("reply").value) return;
   const item=part;
   const link=chatLink.load(item);
-  if(!collect && (!done || link?.turn!==item.turn || document.hidden)) return;
   const mode=assist;
   // A click while watching is a request to check now. Preserve the same
   // marker verification and result-drafting chain as a scheduled check.
   const automatic=assisted(item) && inserted?.turn===item.turn;
-  const expected=automatic ? inserted.text : item.text;
+  const attempt=automatic ? inserted : null;
+  if(!collect && ((!done && !attempt?.pending) || link?.turn!==item.turn || document.hidden)) return;
+  const expected=attempt?.text ?? item.text;
   checking=true;
   const valid=()=>part===item && !busy && !el("reply").value &&
-    (!automatic || (mode===assist && inserted?.turn===item.turn && !document.hidden)) &&
+    (!automatic || (mode===assist && inserted===attempt && !document.hidden)) &&
     JSON.stringify(chatLink.load(item))===JSON.stringify(link);
   const show=message=>{
     if(!valid()) return;
@@ -644,6 +680,12 @@ async function checkChat(collect) {
     }
     if(!valid()) return;
     chatLink.remember(item,current);
+    if(verified && attempt.pending) {
+      progress.seen.add(item.index);
+      progress.last=last=item.index;
+      checkpoints.save(item,progress);
+      done=true;
+    }
     imported=verified ? {turn:item.turn,prompt:expected,text:result.text,tab:current.id,url:current.url} : undefined;
     inserted=undefined;
     resetReview();

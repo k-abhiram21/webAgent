@@ -150,6 +150,8 @@ def main():
     if not root.is_dir():
         parser.error("Choose an existing project directory.")
     exe = shutil.which("opencode") or str(Path.home() / ".opencode/bin/opencode")
+    if not os.access(exe, os.X_OK):
+        parser.error("OpenCode was not found. Install OpenCode or add it to PATH.")
     cmd = [exe, "--standalone"]
     state = state_directory(root)
     if args.list or args.resume:
@@ -181,6 +183,9 @@ def main():
         setup(folder, root, coding=True, interactive=True, context=args.context)
         env = dict(
             os.environ,
+            # Recent model selections in OpenCode's model.json can override
+            # the first prompt. Keep session data and project policies intact.
+            XDG_STATE_HOME=str(folder / "state"),
             WEBAGENT_STATE=str(state),
             WEBAGENT_FRESH="1" if args.fresh_chat else "0",
             WEBAGENT_CONTEXT=str(args.context),
@@ -200,6 +205,8 @@ def main():
             queue = RelayQueue(interactive=True)
         except BlockingIOError:
             parser.error("Stop sharing in the other WebAgent window first.")
+        except OSError as exc:
+            parser.error(f"Cannot open the local relay. Check XDG_RUNTIME_DIR. {exc}")
         try:
             queue.coding = True
             queue.publish(None, "Ready")
