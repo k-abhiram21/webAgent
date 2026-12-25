@@ -2,6 +2,14 @@
 
 DocParse extracts text from local documents. Open the desktop app, use the CLI, or let OpenCode request specific sections over MCP. Each interface uses the same Python library. No account or running model is needed.
 
+## First run on Linux
+
+From this checkout, run `uv sync --locked --python 3.12` and then `.venv/bin/webagent --doctor`. The second command checks local files without starting OpenCode, connecting to a browser or changing settings.
+
+- **Extract documents** with `.venv/bin/webagent`. The coding section of the report is optional.
+- **Code with a web chat** by following steps 1–2 of [the Brave setup](#brave-document-queue-on-linux) and [the OpenCode setup](#native-opencode-terminal-with-brave). Check the model says **Manual Relay** before submitting a task. The OpenCode plugin handles sharing. Leave the desktop app closed.
+- **If automatic import stalls**, check whether the prompt is already in the chat before retrying. If it was sent, use **Import latest reply** or paste the answer manually. This is a known issue in Brave.
+
 ## Desktop
 
 On Linux, install Python 3.12, uv, Tesseract with English language data, Poppler utilities for original PDF previews, and wl-clipboard (Wayland) or xclip (X11) for CLI copying.

@@ -5,9 +5,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .core import clear_cache, extract, render, select
-from .smart import report, supplement
-
 
 def copy_text(text):
     if shutil.which("wl-copy"):
@@ -68,7 +65,22 @@ def main():
     p.add_argument(
         "--root", action="append", type=Path, help="Allowed MCP directory (repeatable)"
     )
+    p.add_argument(
+        "--doctor",
+        action="store_true",
+        help="Check local installation without launching apps",
+    )
     a = p.parse_args()
+    if a.doctor:
+        if len(sys.argv) != 2:
+            p.error("Run --doctor on its own")
+        from .doctor import doctor
+
+        return doctor()
+
+    from .core import clear_cache, extract, render, select
+    from .smart import report, supplement
+
     if a.clear_cache:
         return clear_cache()
     if a.mcp:
