@@ -4,15 +4,27 @@ DocParse extracts text from local documents. Open the desktop app, use the CLI, 
 
 ## First run on Linux
 
-Use a normal Linux desktop account with [uv](https://docs.astral.sh/uv/) and Python 3 on PATH. Extract the source archive into a permanent folder or clone the repository. Open a terminal there. Choose one command.
+Install [uv](https://docs.astral.sh/uv/) and Python 3, then run these commands as your normal desktop user. Choose a permanent location for the checkout.
 
-| Goal | Command | Next step |
+```bash
+git clone https://github.com/k-abhiram21/webAgent.git
+cd webAgent
+./install.sh
+```
+
+| Menu | Direct command | What you get |
 | --- | --- | --- |
-| Extract documents | `./install.sh` | Run `.venv/bin/webagent`, add files and copy the preview. |
-| Also use OpenCode and Brave | `./install.sh --relay` | Follow the three steps below. |
-| Check the current setup | `.venv/bin/webagent --doctor` | Check the paths and extension version shown. |
+| 1 · Documents only | `./install.sh --documents` | **WebAgent** in the applications menu, plus `webagent` and `docparse` in the terminal. Open WebAgent, add documents and copy the preview. |
+| 2 · Full WebAgent | `./install.sh --relay` | Everything above plus **WebAgent Relay**, `webagent-code`, `webagent-relay`, the OpenCode plugin and the Brave native host. Finish the browser setup below. |
+| 3 · Uninstall | `./uninstall.sh` | Remove managed shortcuts, registrations and the environment created by setup. |
 
-The installer uses the locked Python 3.12 environment in this folder. No sudo is needed. The relay option registers a native host for desktop Brave and a plugin for OpenCode under your user configuration directory. It refuses conflicting files. Keep the folder in place. Before moving it, run `./install.sh --remove-relay` from the original folder, remove the extension in Brave and restart OpenCode when idle. Reinstall from the new folder.
+Setup uses the locked Python 3.12 environment in this folder and checks local dependencies. It needs no sudo. Run `webagent --doctor` to repeat the checks. If your terminal cannot find the command, add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile and reopen your terminal. You can also use `.venv/bin/webagent` from this folder.
+
+Without an interactive terminal, `./install.sh` defaults to Documents only. You can upgrade by running `./install.sh --relay` later. Documents only leaves any existing relay setup in place. Use `./install.sh --remove-relay` to unregister the matching plugin and host while keeping the app and launchers.
+
+Before moving or deleting the folder, close WebAgent, finish active sessions and run `./uninstall.sh` from the original checkout. Setup preserves pre-existing environments, restores recognized old desktop shortcuts and refuses to overwrite unrelated files. Documents, caches, OpenCode settings and history stay in place. Remove the unpacked extension separately at `brave://extensions` and restart OpenCode when idle.
+
+### Finish full setup
 
 1. Install OpenCode and desktop Brave. At `brave://extensions` enable **Developer mode**, choose **Load unpacked** and select this project's **browser** folder. For an existing copy click **Reload** and check version **0.14.8**.
 2. Restart OpenCode when idle. In a trusted project select **Build**, then **/models → WebAgent → Manual Relay**. Try “Read README.md and describe this project in one sentence. Do not edit files.” Leave the desktop app closed.

@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr-eng tesseract-ocr poppler-utils libegl1 libxkbcommon0
-      - run: ./install.sh
+      - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr-eng tesseract-ocr poppler-utils libegl1 libxkbcommon0 desktop-file-utils
+      - run: bash tests/install_linux.sh
       - run: uv run --locked --python 3.12 python -m pytest -q
       - run: node --test --test-isolation=none tests/*.test.*

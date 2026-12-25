@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from PySide6.QtCore import Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QFontDatabase, QKeySequence, QPixmap, QShortcut
+from PySide6.QtGui import QFontDatabase, QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -731,6 +731,9 @@ class Window(QMainWindow):
 
 def launch(files, private, relay=False):
     app = QApplication([])
+
+    app.setDesktopFileName("webagent-relay" if relay else "webagent-docparse")
+    app.setWindowIcon(QIcon(str(Path(__file__).with_name("webagent.svg"))))
     w = Window(files, private)
     if relay:
         w.relay.question.setText(w.prompt.toPlainText())
